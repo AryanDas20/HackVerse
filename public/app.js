@@ -1455,21 +1455,42 @@ async function loadEvents({ forceRefresh = false } = {}) {
   if (!renderedCache) grid.innerHTML = '<div class="loading-card">Loading opportunities…</div>';
   eventsLoadInProgress = true;
   try {
-    // Render the first page immediately; hydrate later pages in the background
-    // so the homepage does not wait for every directory record.
+    // Load every public page, rather than silently stopping after 1,500 records.
+    // The Supabase data adapter pages by stable document ID; repeated-cursor
+    // protection prevents an adapter/provider regression from creating an infinite loop.
     const loadedDocs = [];
+    const seenCursorIds = new Set();
+    const pageSize = 500;
+    const maxPages = 1000; // safety ceiling: 500,000 records, with a visible warning if reached
     let cursor = null;
-    const firstSnapshot = await getDocs(query(collection(db, "hackathons"), where("visibility", "==", "public"), limit(500)));
-    loadedDocs.push(...firstSnapshot.docs);
-    let records = loadedDocs.map(d => ({ id: d.id, ...d.data() }));
-    displayOpportunityRecords(records);
-    cursor = firstSnapshot.docs.length === 500 ? firstSnapshot.docs[firstSnapshot.docs.length - 1] : null;
-    for (let page = 1; cursor && page < 3; page++) {
-      const snapshot = await getDocs(query(collection(db, "hackathons"), where("visibility", "==", "public"), startAfter(cursor), limit(500)));
+    let pagesLoaded = 0;
+    let records = [];
+    while (pagesLoaded < maxPages) {
+      const target = cursor
+        ? query(collection(db, "hackathons"), where("visibility", "==", "public"), startAfter(cursor), limit(pageSize))
+        : query(collection(db, "hackathons"), where("visibility", "==", "public"), limit(pageSize));
+      const snapshot = await getDocs(target);
+      pagesLoaded++;
+      if (!snapshot.docs.length) break;
+      const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+      if (cursor && lastDoc.id === cursor.id) {
+        console.error("Opportunity pagination stopped because the database returned the same cursor twice.");
+        break;
+      }
       loadedDocs.push(...snapshot.docs);
       records = loadedDocs.map(d => ({ id: d.id, ...d.data() }));
       displayOpportunityRecords(records);
-      cursor = snapshot.docs.length === 500 ? snapshot.docs[snapshot.docs.length - 1] : null;
+      if (snapshot.docs.length < pageSize) break;
+      if (seenCursorIds.has(lastDoc.id)) {
+        console.error("Opportunity pagination stopped because a document cursor repeated.");
+        break;
+      }
+      seenCursorIds.add(lastDoc.id);
+      cursor = lastDoc;
+    }
+    if (pagesLoaded >= maxPages && loadedDocs.length === maxPages * pageSize) {
+      const hint = $("#allOpportunityHint");
+      if (hint) hint.textContent = `Loaded ${loadedDocs.length.toLocaleString()} public listings. The safety ceiling was reached; additional pages may remain.`;
     }
     writeOpportunityCache(records);
   } catch (error) {

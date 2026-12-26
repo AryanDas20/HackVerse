@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 const { getDatabase, FieldValue, Timestamp, upsertDocuments } = require("./lib/supabase-store");
 const { resolveEventId } = require("./lib/event-id");
 const { cleanText } = require("./lib/clean-text");
-const { findListingArray } = require("./lib/listing-array");
+const { fetchDirectPlatform, findDirectPagination } = require("./lib/direct-platforms");
 const { isSafeTitleDuplicate, normalizeIdentity } = require("./lib/duplicate-match");
 const { buildCandidate: buildPublicHackathonCandidate } = require("./lib/public-hackathon-sources");
 const { extractDeadline } = require("./lib/deadline");
@@ -314,42 +314,54 @@ async function readEnabledSources() {
 // is fetched separately, so a failure at one provider does not stop the others.
 const DIRECT_PLATFORM_SOURCES = [
   // Bounded pagination with repeat-page protection; providers that ignore page= stop safely.
-  { id: "direct-unstop", name: "Unstop", platform: "Unstop", url: "https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&per_page=100&oppstatus=open", parser: "unstop", pageSize: 100, maxPages: 30 },
+  { id: "direct-unstop", name: "Unstop", platform: "Unstop", url: "https://unstop.com/api/public/opportunity/search-new?opportunity=hackathons&oppstatus=open", fallbackUrls: ["https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&oppstatus=open"], parser: "unstop", pageSize: 10, pageSizeParam: "per_page", maxPages: 120, continueUntilEmpty: true, referer: "https://unstop.com/hackathons", origin: "https://unstop.com" },
   { id: "direct-devpost", name: "Devpost", platform: "Devpost", url: "https://devpost.com/api/hackathons", parser: "devpost", pageSize: 20, maxPages: 25 },
   { id: "direct-devfolio", name: "Devfolio", platform: "Devfolio", url: "https://api.devfolio.co/api/hackathons?page=1", parser: "generic", pageSize: 20, maxPages: 15 },
   { id: "direct-hackerearth", name: "HackerEarth", platform: "HackerEarth", url: "https://www.hackerearth.com/chrome-extension/events/", parser: "generic", maxPages: 1 }
 ];
 function firstValue(...values) { return values.find(v => v !== undefined && v !== null && v !== ""); }
 function directListingCandidate(platform, item, diagnostics = null) {
-  const org = firstValue(item.organisation?.name, item.organization?.name, item.organizer?.name,
-    item.organizer, item.company?.name, item.company, item.host, item.creator, platform.name);
+  const org = firstValue(
+    item.organisation?.name, item.organization?.name, item.organizer?.name,
+    item.organizerName, item.organizer_name, item.organizationName, item.organisationName,
+    item.organisation, item.organization, item.organizer, item.company?.name, item.company,
+    item.host, item.creator, platform.name
+  );
   const title = cleanText(firstValue(item.title, item.name, item.hackathon_name, item.event_name), 180);
-  const description = cleanText(firstValue(item.details, item.description, item.summary, item.about, item.tagline, item.desc), 1800);
+  const description = cleanText(firstValue(item.details, item.description, item.summary, item.about, item.tagline, item.desc, item.snippet), 1800);
   let link = platform.platform.toLowerCase() === "devfolio"
-    ? firstValue(item.hackathon_setting?.site, item.slug ? `https://${item.slug}.devfolio.co/` : null, item.seo_url, item.url, item.link, item.public_url, item.short_url, item.event_url, item.href)
-    : firstValue(item.seo_url, item.url, item.link, item.public_url, item.short_url, item.event_url, item.href);
+    ? firstValue(item.hackathon_setting?.site, item.slug ? `https://${item.slug}.devfolio.co/` : null, item.seo_url, item.publicUrl, item.public_url, item.url, item.link, item.shortUrl, item.short_url, item.event_url, item.href)
+    : firstValue(item.seo_url, item.publicUrl, item.public_url, item.url, item.link, item.shortUrl, item.short_url, item.event_url, item.href);
   if (link && !/^https:\/\//i.test(link)) link = `https://${platform.platform.toLowerCase() === "unstop" ? "unstop.com" : platform.platform.toLowerCase() === "devpost" ? "devpost.com" : platform.platform.toLowerCase() === "devfolio" ? "devfolio.co" : "hackerearth.com"}/${String(link).replace(/^\//, "")}`;
   const sourceUrl = canonicalUrl(link || "");
   if (!title) { diagnostics && (diagnostics.missingTitle = (diagnostics.missingTitle || 0) + 1); return null; }
   if (!sourceUrl) { diagnostics && (diagnostics.missingUrl = (diagnostics.missingUrl || 0) + 1); return null; }
+  if (item.registrationOpen === false || item.registration_open === false || /^(closed|expired|ended)$/i.test(String(item.status || item.listing_status || ""))) {
+    diagnostics && (diagnostics.closedRegistration = (diagnostics.closedRegistration || 0) + 1);
+    return null;
+  }
 
   const req = item.regnRequirements || item.registration || item.registration_details || {};
   const deadlineRaw = firstValue(
-    req.end_regn_dt, req.registration_end, req.registrationEnd, req.deadline,
-    item.registration_deadline, item.registrationDeadline, item.deadline, item.end_registration,
-    item.submission_period_dates?.end, item.hackathon_setting?.reg_ends_at, item.hackathon_setting?.registration_end
+    req.end_regn_dt, req.registration_end, req.registrationEnd, req.deadline, req.endDate,
+    item.end_regn_dt, item.endRegnDt, item.registration_end, item.registrationEnd,
+    item.registration_end_date, item.registrationEndDate, item.registrationDeadline, item.registration_deadline,
+    item.end_registration, item.deadline, item.submission_period_dates?.end,
+    item.hackathon_setting?.reg_ends_at, item.hackathon_setting?.registration_end,
+    // Unstop's `endDate` is used as the fallback registration window only when
+    // registration is not explicitly marked open; do not expire open registrations.
+    (item.registrationOpen !== true && item.registration_open !== true) ? item.endDate : null
   );
   const startRaw = firstValue(item.start_tz, item.start_timestamp, item.start_date, item.startDate, item.starts_at, item.start_at,
-    item.submission_period_dates?.start, item.festival?.start_date);
-  const endRaw = firstValue(item.end_tz, item.end_timestamp, item.end_date, item.endDate, item.ends_at, item.end_at,
-    item.festival?.end_date);
+    item.registration_start, item.registrationStart, item.submission_period_dates?.start, item.festival?.start_date);
+  const endRaw = firstValue(item.event_end_date, item.eventEndDate, item.hackathon_end_date, item.hackathonEndDate,
+    item.end_date, item.ends_at, item.end_at, item.festival?.end_date);
   const parseDate = value => {
     if (value === undefined || value === null || value === "") return null;
     const numeric = typeof value === "number" || /^\d+(?:\.\d+)?$/.test(String(value).trim());
     let date;
     if (numeric) {
       const n = Number(value);
-      // Provider APIs frequently return Unix seconds while JavaScript Date expects milliseconds.
       date = new Date(n < 100000000000 ? n * 1000 : n);
     } else {
       date = new Date(value);
@@ -360,37 +372,38 @@ function directListingCandidate(platform, item, diagnostics = null) {
   const startAt = parseDate(startRaw);
   const endAt = parseDate(endRaw);
   if (deadline && deadline.getTime() < Date.now()) { diagnostics && (diagnostics.expiredDeadline = (diagnostics.expiredDeadline || 0) + 1); return null; }
-  if (endAt && endAt.getTime() < Date.now()) { diagnostics && (diagnostics.expiredEnd = (diagnostics.expiredEnd || 0) + 1); return null; }
+  const registrationIsOpen = item.registrationOpen === true || item.registration_open === true || /^(live|open|upcoming)$/i.test(String(item.status || ""));
+  if (endAt && endAt.getTime() < Date.now() && !registrationIsOpen) { diagnostics && (diagnostics.expiredEnd = (diagnostics.expiredEnd || 0) + 1); return null; }
 
-  const address = item.address_with_country_logo || item.address || item.location || {};
+  const firstLocation = Array.isArray(item.locations) ? item.locations[0] : null;
+  const address = item.address_with_country_logo || item.address || (typeof item.location === "object" ? item.location : null) || firstLocation || {};
   const countryValue = firstValue(
-    address.country?.name,
-    address.country_name,
+    address.country?.name, address.country_name, address.country,
     typeof item.country === "object" && item.country !== null ? item.country.name : item.country,
     item.country_name
   );
-  const country = cleanText(
-    typeof countryValue === "string" || typeof countryValue === "number" ? countryValue : "",
-    80
-  );
-  const city = cleanText(firstValue(address.city, item.city, item.location?.city), 100);
+  const country = cleanText(typeof countryValue === "string" || typeof countryValue === "number" ? countryValue : "", 80);
+  const city = cleanText(firstValue(address.city, item.city, item.location?.city, typeof firstLocation === "string" ? firstLocation : null), 100);
   const region = cleanText(firstValue(address.state, item.state, item.location?.state), 100);
   const modeRaw = String(firstValue(item.region, item.mode, item.format, item.event_mode, "") || "").toLowerCase();
   const mode = /hybrid/.test(modeRaw) ? "Hybrid" : /online|virtual|remote/.test(modeRaw) ? "Online" : /offline|in.?person|onsite/.test(modeRaw) ? "In-person" : (item.is_online === true ? "Online" : null);
-  const skills = (Array.isArray(item.required_skills) ? item.required_skills : Array.isArray(item.skills) ? item.skills : [])
-    .map(skill => cleanText(skill.skill_name || skill.name || skill.skill || skill, 60)).filter(Boolean).slice(0, 12);
+  const skillRows = Array.isArray(item.required_skills) ? item.required_skills
+    : Array.isArray(item.requiredSkills) ? item.requiredSkills
+      : Array.isArray(item.skills) ? item.skills : [];
+  const skills = skillRows.map(skill => cleanText(skill?.skill_name || skill?.name || skill?.skill || skill, 60)).filter(Boolean).slice(0, 12);
   const prizeRows = Array.isArray(item.prizes) ? item.prizes : [];
-  const prize = prizeRows.map(row => [row.rank, row.cash, row.currencyCode || row.currency].filter(Boolean).join(" ")).filter(Boolean).join("; ").slice(0, 200);
-  const devfolioPaid = item.hackathon_setting?.paid;
-  const isFree = devfolioPaid === false || item.isPaid === false || item.is_paid === false
+  const prize = cleanText(firstValue(item.prize_summary, item.prizeAmount, item.prize_amount, item.prize), 180)
+    || prizeRows.map(row => typeof row === "string" ? row : [row.rank, row.cash, row.currencyCode || row.currency].filter(Boolean).join(" ")).filter(Boolean).join("; ").slice(0, 200);
+  const paidValue = firstValue(item.paid, item.isPaid, item.is_paid, item.hackathon_setting?.paid);
+  const isFree = paidValue === false || paidValue === "false" || paidValue === "unpaid"
     ? true
-    : devfolioPaid === true || item.isPaid === true || item.is_paid === true
-      ? false
-      : null;
-  const text = `${title} ${description}`;
+    : paidValue === true || paidValue === "true" || paidValue === "paid" ? false : null;
+  const eligibilityValue = Array.isArray(item.eligibility) ? item.eligibility.map(value => cleanText(value?.name || value, 100)).filter(Boolean).join("; ") : item.eligibility;
+  const team = item.team_size && typeof item.team_size === "object"
+    ? [item.team_size.min, item.team_size.max].filter(value => value !== undefined && value !== null).join("-")
+    : item.team_size;
   const titleKey = sha(`hackathon:${title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`).slice(0, 40);
   const id = sha(sourceUrl).slice(0, 40);
-  const expired = deadline && deadline.getTime() < Date.now();
   return {
     id, titleKey, title, category: "hackathon", opportunityType: "hackathon", organizer: cleanText(org, 120),
     summary: description || `Hackathon listing published on ${platform.name}.`,
@@ -400,73 +413,19 @@ function directListingCandidate(platform, item, diagnostics = null) {
     startAt: startAt ? Timestamp.fromDate(startAt) : null, endAt: endAt ? Timestamp.fromDate(endAt) : null,
     timezone: null, mode, location: [city, region, country].filter(Boolean).join(", "), city, region, country,
     tracks: skills, technologies: skills, tags: skills, skills,
-    level: "Check eligibility on provider site", teamSize: cleanText(firstValue(req.max_team_size, item.team_size, item.team), 40),
+    level: "Check eligibility on provider site", teamSize: cleanText(firstValue(req.max_team_size, team, item.team), 40),
     prize, prizePool: null, currency: null, isFree, price: isFree === true ? "Free" : isFree === false ? "Paid" : "Check provider",
-    eligibility: cleanText(firstValue(item.eligibility, item.eligibility_text, item.eligibility_criteria, "Check the organiser's eligibility rules"), 500),
+    eligibility: cleanText(firstValue(eligibilityValue, item.eligibility_text, item.eligibility_criteria, "Check the organiser's eligibility rules"), 500),
     eligibleCountries: Array.isArray(item.eligible_countries) ? item.eligible_countries.map(v => cleanText(v?.name || v, 80)).filter(Boolean).slice(0, 50) : [],
     isWorldwide: item.is_worldwide === true || item.worldwide === true,
     sourcePlatform: platform.platform, sourceType: "hackathon", sourceName: platform.name,
     attributionText: `Listing imported directly from ${platform.name}; confirm details on the organiser's page.`,
-    verificationStatus: "source-attributed", status: expired ? "expired" : "upcoming", visibility: "public", autoPublished: true,
+    verificationStatus: "source-attributed", status: "upcoming", visibility: "public", autoPublished: true,
     discoveryScore: 96, sourcePublishedAt: parseDate(firstValue(item.updated_at, item.created_at, item.published_at)),
     ingestedAt: SERVER_TIME(), updatedAt: SERVER_TIME(), lastSeenAt: SERVER_TIME(), sourceIds: [platform.id]
   };
 }
-function directPageIdentity(row) {
-  return String(firstValue(row.id, row.uuid, row.slug, row.url, row.link, row.public_url,
-    `${row.title || row.name || row.hackathon_name || ""}:${row.organizer?.name || row.organizer || row.organisation?.name || ""}:${row.start_date || row.start_at || row.starts_at || row.deadline || ""}`) || "");
-}
-async function fetchDirectPlatform(platform) {
-  const collected = [], seenRows = new Set(), seenPages = new Set();
-  const pageCount = Math.max(1, Math.min(Number(platform.maxPages) || 1, 50));
-  let pagesFetched = 0;
-  let lastPageSize = 0;
-  let warning = "";
-  for (let page = 1; page <= pageCount; page++) {
-    const endpoint = new URL(platform.url);
-    if (platform.maxPages > 1) endpoint.searchParams.set("page", String(page));
-    if (platform.pageSize && platform.parser === "unstop") endpoint.searchParams.set("per_page", String(platform.pageSize));
-    const response = await fetch(endpoint, {
-      headers: { "Accept": "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (compatible; HackVerseDiscovery/1.0)" },
-      signal: AbortSignal.timeout(20000)
-    });
-    if (!response.ok) {
-      if (page === 1) throw new Error(`HTTP ${response.status} on page ${page}`);
-      warning = `Provider returned HTTP ${response.status} on page ${page}; earlier pages were retained.`;
-      break;
-    }
-    const body = await response.json();
-    let rows;
-    if (platform.parser === "unstop") {
-      rows = body?.data?.data;
-      if (!Array.isArray(rows)) throw new Error("Unstop response format changed; expected data.data array");
-    } else {
-      rows = findListingArray(body);
-      if (!rows.length && page === 1) throw new Error("No listing array found in provider response");
-    }
-    pagesFetched = page;
-    lastPageSize = rows.length;
-    if (!rows.length) break;
-    const fingerprint = sha(rows.map(directPageIdentity).join("|"));
-    if (seenPages.has(fingerprint)) {
-      warning = "Provider repeated a page; pagination stopped to prevent duplicate imports.";
-      break;
-    }
-    seenPages.add(fingerprint);
-    let added = 0;
-    for (const row of rows) {
-      const identity = directPageIdentity(row);
-      if (identity && seenRows.has(identity)) continue;
-      if (identity) seenRows.add(identity);
-      collected.push(row); added++;
-    }
-    if (added === 0) break;
-    if (platform.pageSize && rows.length < platform.pageSize) break;
-  }
-  const pageCapReached = pageCount > 1 && pagesFetched === pageCount && lastPageSize >= (platform.pageSize || 1) && !warning;
-  if (pageCapReached) warning = `Configured page cap (${pageCount}) reached; increase maxPages if the provider still has more listings.`;
-  return { rows: collected, pagesFetched, pageCapReached, warning };
-}
+
 async function ingestDirectPlatforms(summary) {
   for (const platform of DIRECT_PLATFORM_SOURCES) {
     summary.sourceCount++;
@@ -488,7 +447,8 @@ async function ingestDirectPlatforms(summary) {
       await db.collection("discoverySources").doc(platform.id).set({
         name: platform.name, platform: platform.platform, type: "direct-api", enabled: true,
         lastRunAt: SERVER_TIME(), lastError: null, lastItemCount: rows.length, lastPublishedCount: published,
-        sourceUrl: platform.url, maxPages: platform.maxPages || 1, pagesFetched: pageResult.pagesFetched,
+        sourceUrl: pageResult.endpoint || platform.url, configuredSourceUrl: platform.url,
+        maxPages: platform.maxPages || 1, pagesFetched: pageResult.pagesFetched,
         pageCapReached: pageResult.pageCapReached, lastWarning: pageResult.warning || null,
         diagnostics, updatedAt: SERVER_TIME()
       }, { merge: true });
@@ -1368,4 +1328,4 @@ if (require.main === module || process.env.HACKVERSE_STANDALONE === "1") {
     .then(result => { console.log("HackVerse discovery result:"); console.log(JSON.stringify(result, null, 2)); if (result.errors?.some(error => ["discovery", "expiry"].includes(error.source))) process.exitCode = 1; })
     .catch(error => { console.error("HackVerse discovery failed:", error); process.exitCode = 1; });
 }
-module.exports = { runDiscovery, parseCandidate, storeCandidate, readEnabledSources, DEFAULT_RSS_SOURCES, DIRECT_PLATFORM_SOURCES, configuredHtmlCatalogs };
+module.exports = { runDiscovery, parseCandidate, storeCandidate, readEnabledSources, DEFAULT_RSS_SOURCES, DIRECT_PLATFORM_SOURCES, configuredHtmlCatalogs, fetchDirectPlatform, directListingCandidate, findDirectPagination };

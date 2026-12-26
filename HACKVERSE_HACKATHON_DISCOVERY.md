@@ -6,7 +6,7 @@ HackVerse uses several independent public discovery routes rather than relying o
 
 ### Direct platform connectors
 
-- Unstop public hackathon search endpoint — up to 30 pages of 100 records per run (up to 3,000 rows before deduplication).
+- Unstop current `search-new` endpoint with legacy `search-result` fallback — up to 120 pages per endpoint. The scanner honours returned pagination metadata and does not stop just because the provider returned fewer rows than the requested page size (Unstop may cap a response at 10 rows). It stops on an empty page or repeated-page fingerprint when metadata is absent, and merges the legacy endpoint if the current endpoint is partial.
 - Devpost — paginated direct listing connector.
 - Devfolio — paginated direct listing connector.
 - HackerEarth — public events listing connector.
@@ -39,7 +39,7 @@ The workflow already maps that secret to the server-side discovery runner. The k
 
 - GitHub Actions runs discovery every six hours.
 - You can also trigger the workflow manually from the Actions tab.
-- The admin **Discovery Sources** panel shows last checked time, fetched/imported counts, errors, and pagination warnings.
+- The admin **Discovery Sources** panel shows last checked time, fetched/imported counts, errors, and pagination warnings. The public website now follows the database cursor until all public pages are loaded; the previous three-page (1,500-record) UI ceiling has been removed.
 - A source that reaches a configured page cap is marked with a warning rather than silently presented as complete.
 - New public RSS sources can be added from the admin source manager. Use feeds you are permitted to ingest and retain the source's attribution and original registration URL.
 
