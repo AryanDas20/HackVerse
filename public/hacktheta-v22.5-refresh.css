@@ -1,0 +1,36 @@
+
+/* HackTheta v22.5 visual and discovery refresh */
+.brand-lockup{display:inline-flex;flex-direction:column;line-height:1;gap:4px}
+.brand-lockup small{font:800 8px 'DM Sans',sans-serif;letter-spacing:1.45px;text-transform:uppercase;color:var(--muted);padding-left:2px}
+.hero-search{background:#f5f7f2!important;border:1px solid #cbd8ca!important;box-shadow:0 12px 34px rgba(35,67,47,.10)!important}
+.hero-search input{color:#203b2b!important}.hero-search input::placeholder{color:#718174!important}
+.hero-search .search-icon{color:#496b55!important}.hero-search .search-submit{background:#315b43!important;color:#fff!important}
+.topbar{min-height:76px}.desktop-nav{gap:clamp(15px,1.8vw,26px)}
+.desktop-nav>a,.nav-more>button{font-size:13px!important;font-weight:700!important;padding:12px 3px!important}
+.top-actions .btn{min-height:48px!important;padding:0 20px!important;font-size:13px!important}
+.menu-toggle,.top-actions .icon-btn{width:46px!important;height:46px!important;min-width:46px!important}
+.home-capabilities{padding-top:35px;padding-bottom:35px}
+.capability-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.capability-card{display:flex;flex-direction:column;min-height:190px;padding:21px;border:1px solid var(--line);border-radius:19px;background:var(--surface);color:var(--text);text-decoration:none;box-shadow:0 10px 28px rgba(34,58,42,.045);transition:transform .22s,border-color .22s,box-shadow .22s}
+.capability-card:hover,.platform-card:hover,.skill-filter-card:hover{transform:translateY(-4px);border-color:#86a58c;box-shadow:0 16px 36px rgba(37,75,49,.12)}
+.capability-card>span{display:grid;place-items:center;width:42px;height:42px;margin-bottom:17px;border-radius:13px;background:#e7efe4;color:#315b43;font-size:21px}
+.capability-card>b{font:700 16px 'Space Grotesk',sans-serif;letter-spacing:-.3px}
+.capability-card p{margin:8px 0 14px;color:var(--muted);font-size:12px;line-height:1.65}
+.capability-card small{margin-top:auto;color:#3f7550;font-size:11px;font-weight:800}
+.platform-discovery,.skill-discovery{margin:22px 0 20px;padding:23px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.platform-discovery-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}
+.platform-discovery h2,.skill-discovery h2{font:700 clamp(22px,2.5vw,29px) 'Space Grotesk',sans-serif;letter-spacing:-1.1px;margin:6px 0}
+.platform-discovery-head p{margin:0;font-size:12px}
+.platform-card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.platform-card{display:grid;grid-template-columns:40px 1fr;grid-template-rows:auto auto auto;column-gap:11px;align-items:center;text-align:left;padding:14px;border:1px solid var(--line);border-radius:15px;background:var(--surface2);color:var(--text);cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
+.platform-card.active{border-color:#477b58;background:#eaf2e7;box-shadow:0 0 0 2px rgba(71,123,88,.12)}
+.platform-icon{grid-row:1/4;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#e6eee3;color:#315b43;font-weight:900}
+.platform-card b{font:700 13px 'Space Grotesk',sans-serif}.platform-card small{margin-top:4px;color:var(--muted);font-size:10px;line-height:1.4}.platform-card em{margin-top:7px;color:#3d7650;font-size:10px;font-style:normal;font-weight:800}
+.skill-discovery{background:linear-gradient(135deg,var(--surface),var(--surface2))}
+.skill-card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+.skill-filter-card{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 16px;border:1px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text);font-size:12px;font-weight:750;text-align:left;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
+.skill-filter-card span{color:#3d7650}
+.share-card-source{margin:10px 0 0;padding:7px 10px;border-radius:8px;background:#edf3ea;color:#315b43;font-size:10px;font-weight:800;letter-spacing:.3px}
+.team-match-results .generated-team{box-shadow:0 15px 40px rgba(33,67,45,.08)}
+@media(max-width:900px){.capability-grid,.platform-card-grid,.skill-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{min-height:68px}}
+@media(max-width:600px){.capability-grid,.platform-card-grid,.skill-card-grid{grid-template-columns:1fr}.platform-discovery-head{align-items:flex-start;flex-direction:column}.capability-card{min-height:0}.top-actions .btn{min-height:40px!important;padding:0 12px!important}.menu-toggle,.top-actions .icon-btn{width:40px!important;height:40px!important;min-width:40px!important}}

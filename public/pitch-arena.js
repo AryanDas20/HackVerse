@@ -12,7 +12,7 @@ const ALLOWED_EXTENSIONS = new Set([
 const JUDGES = {
   technical: { name: 'Dr. Mira Sen', role: 'Technical Architect', initials: 'MS', focus: 'Architecture · Code · Security', color: 'blue' },
   business: { name: 'Arjun Mehta', role: 'Product & Business Expert', initials: 'AM', focus: 'Product · Market · Feasibility', color: 'amber' },
-  innovation: { name: 'Zoya Khan', role: 'Innovation Expert', initials: 'ZK', focus: 'Originality · Differentiation · Impact', color: 'violet' },
+  innovation: { name: 'Aryan Das', role: 'Innovation Expert', initials: 'AD', focus: 'Originality · Differentiation · Impact', color: 'violet' },
   critical: { name: 'Vikram Rao', role: 'Critical Judge', initials: 'VR', focus: 'Weaknesses · Evidence · Edge cases', color: 'rose' },
   presentation: { name: 'Ananya Iyer', role: 'Presentation & Communication Expert', initials: 'AI', focus: 'Clarity · Storytelling · Delivery', color: 'green' }
 };

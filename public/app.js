@@ -396,7 +396,7 @@ function openShareMenu(item) {
     <button class="modal-close" type="button" data-share-action-close aria-label="Close">×</button>
     <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">Share this update</h2>
     <p class="muted">Choose a contact in WhatsApp, your device share sheet, or a HackTheta conversation.</p>
-    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> HACKTHETA <small>OPPORTUNITY CARD</small></div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
+    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> HACKTHETA <small>OPPORTUNITY CARD</small></div><div class="share-card-source">${esc(item.sourceName || item.websiteName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
     ${Array.isArray(item.details) && item.details.length ? `<div class="share-opportunity-preview">${item.details.slice(0,4).map(row => `<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>` : ""}
     <div class="share-action-list">
       <a class="share-action-option" href="${esc(whatsappUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>Choose a contact in WhatsApp</small></span><span class="share-action-arrow">→</span></a>
@@ -1773,7 +1773,7 @@ function shareOpportunity(eventId) {
     ["Tracks", (event.tracks || event.tags || []).slice(0,4).join(", ")], ["Eligibility", event.eligibility]
   ].filter(([,value]) => value && String(value).trim() && String(value) !== "Not specified").slice(0, 6).map(([label,value]) => ({ label, value: String(value).slice(0,100) }));
   const desc = String(event.summary || event.description || "Explore the official opportunity details on HackTheta.").slice(0, 500);
-  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, url, sourceId: event.id, visibility: "public" });
+  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, sourceId: event.id, visibility: "public" });
 }
 function viewEvent(eventId) {
   if (!requireAccount()) return;
@@ -2766,12 +2766,16 @@ async function runSmartTeamMatch(event) {
   const name=$("#teamProjectName").value.trim();
   const preferredCollege=String($("#teamCollege")?.value||"").trim().toLowerCase();
   const preferredYear=String($("#teamCollegeYear")?.value||"").trim().toLowerCase();
+  const preferredCountry=String($("#teamCountry")?.value||"").trim().toLowerCase();
+  const preferredAvailability=String($("#teamAvailability")?.value||"any");
+  const preferredLanguage=String($("#teamLanguage")?.value||"").trim().toLowerCase();
+  const experiencePreference=String($("#teamExperience")?.value||"any");
   if(!needed.length){toast("Add the skills or roles you need.");return;}
   $("#teamMatchResults").innerHTML='<div class="team-match-loading"><span class="team-match-orbit"><i></i><b></b><em></em></span><strong>Finding your people</strong><small>Comparing skills, roles, interests and availability…</small><div class="team-match-loading-bar"><span></span></div></div>';
   $("#teamMatchResults").classList.add("is-matching");
   $("#createMatchedTeamBtn").hidden=true; matchedTeamCandidates=[];
   try{
-    const profiles=await searchPublicProfiles("",250);
+    const profiles=await searchPublicProfiles("",5000);
     await new Promise(resolve=>setTimeout(resolve,420));
     const synonyms={
       "react":["reactjs","frontend","javascript"],"reactjs":["react","frontend","javascript"],
@@ -2793,10 +2797,18 @@ async function runSmartTeamMatch(event) {
       const collegeBonus=preferredCollege && String(p.college||"").toLowerCase().includes(preferredCollege) ? 0.08 : 0;
       const yearBonus=preferredYear && String(p.collegeYear||p.studyYear||p.yearOfStudy||"").toLowerCase()===preferredYear ? 0.04 : 0;
       const modeBonus=preferredMode!=="any"&&String(p.preferredMode||"").toLowerCase()===preferredMode.toLowerCase()?0.06:0;
+      const countryText=String(p.country||p.location||"").toLowerCase();
+      const countryBonus=preferredCountry&&countryText.includes(preferredCountry)?0.08:0;
+      const availabilityText=String(p.availability||p.preferredAvailability||"").toLowerCase();
+      const availabilityBonus=preferredAvailability!=="any"&&availabilityText.includes(preferredAvailability)?0.05:0;
+      const languageText=[...(p.languages||[]),p.language||""].join(" ").toLowerCase();
+      const languageBonus=preferredLanguage&&languageText.includes(preferredLanguage)?0.04:0;
+      const hackathonExperience=Number(p.hackathonCount||p.hackathonsParticipated||0);
+      const experienceBonus=experiencePreference==="beginner"&&hackathonExperience<=2?0.05:experiencePreference==="experienced"&&hackathonExperience>=3?0.05:0;
       const briefTokens=projectBrief.split(/[^a-z0-9+#.]+/).filter(x=>x.length>3).slice(0,30);
       const briefMatches=briefTokens.filter(token=>fields.includes(token)).length;
       const briefBonus=briefTokens.length?Math.min(.08,briefMatches/briefTokens.length*.08):0;
-      const score=Math.min(1,matched.length/needed.length+collegeBonus+yearBonus+modeBonus+briefBonus);
+      const score=Math.min(1,matched.length/needed.length+collegeBonus+yearBonus+modeBonus+briefBonus+countryBonus+availabilityBonus+languageBonus+experienceBonus);
       return {...p,matchScore:score,matchedSkills:matched,relatedSkills:(p.skills||[]).filter(s=>!matched.some(m=>expand(m).includes(String(s).toLowerCase())) && needed.some(m=>expand(m).some(a=>String(s).toLowerCase().includes(a))))};
     }).filter(p=>p.matchScore>0).sort((a,b)=>b.matchScore-a.matchScore||overlapScore(b)-overlapScore(a));
     const required=teamCount*(size-1);
@@ -4845,6 +4857,10 @@ function bindUI() {
   $$(".modal-backdrop").forEach(modal => modal.addEventListener("click", e => { if (e.target === modal) { if (modal.id === "profileModal") closeProfileModal(); else hideModal(modal.id); } }));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMainNav(); closeVotersModal(); } if (e.key === "Escape") ["authModal","memberModal","groupModal","projectModal","eventModal","teamBuilderModal","manageGroupModal"].forEach(hideModal); if (e.key === "Escape") { closeProfileModal(); if(currentRouteName()==="aiwish") navigateToRoute("home"); else { $("#aiPanel").hidden = true; setAiHistoryOpen(false); $("#aiLaunchBtn").setAttribute("aria-expanded", "false"); } } });
   ["#eventSearch","#eventSkill","#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(sel=>{const el=$(sel);if(el){el.addEventListener(el.tagName==="INPUT"?"input":"change",()=>{allEventsVisible=24;renderEvents();});}});
+  document.querySelectorAll("[data-platform-filter]").forEach(card=>card.addEventListener("click",()=>{const source=card.dataset.platformFilter;const select=$("#eventSource");const option=[...select.options].find(o=>o.value.toLowerCase().includes(source.toLowerCase()));if(option)select.value=option.value;else select.value="all";$("#eventSearch").value=source;$("#eventCategory").value="hackathon";allEventsVisible=24;renderEvents();document.querySelectorAll("[data-platform-filter]").forEach(x=>x.classList.toggle("active",x===card));$("#eventGridAll").scrollIntoView({behavior:"smooth",block:"start"});}));
+  document.querySelectorAll("[data-skill-filter]").forEach(card=>card.addEventListener("click",()=>{$("#eventSkill").value=card.dataset.skillFilter;allEventsVisible=24;renderEvents();$("#eventGridAll").scrollIntoView({behavior:"smooth",block:"start"});}));
+  $("#clearPlatformFilter")?.addEventListener("click",()=>{if($("#eventSource"))$("#eventSource").value="all";if($("#eventCategory"))$("#eventCategory").value="all";document.querySelectorAll("[data-platform-filter]").forEach(x=>x.classList.remove("active"));allEventsVisible=24;renderEvents();});
+
   $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"deadline":"all";});allEventsVisible=24;renderEvents();};
   $("#loadMoreEvents").onclick=()=>{allEventsVisible+=24;renderEvents();};
   $("#refreshEventsBtn").onclick = () => requireAccount() && loadEvents({ forceRefresh: true });
