@@ -1,7 +1,7 @@
 
 /* HackTheta v22.5 visual and discovery refresh */
-.brand-lockup{display:inline-flex;flex-direction:column;line-height:1;gap:4px}
-.brand-lockup small{font:800 8px 'DM Sans',sans-serif;letter-spacing:1.45px;text-transform:uppercase;color:var(--muted);padding-left:2px}
+.brand-lockup{display:inline-flex;flex-direction:row;align-items:baseline;white-space:nowrap;line-height:1;gap:8px;flex-shrink:0}
+.brand-lockup small{display:inline-flex;align-items:center;font:800 8px 'DM Sans',sans-serif;letter-spacing:1.15px;text-transform:uppercase;color:var(--muted);padding-left:8px;border-left:1px solid var(--line);white-space:nowrap}
 .hero-search{background:#f5f7f2!important;border:1px solid #cbd8ca!important;box-shadow:0 12px 34px rgba(35,67,47,.10)!important}
 .hero-search input{color:#203b2b!important}.hero-search input::placeholder{color:#718174!important}
 .hero-search .search-icon{color:#496b55!important}.hero-search .search-submit{background:#315b43!important;color:#fff!important}
@@ -29,8 +29,10 @@
 .skill-discovery{background:linear-gradient(135deg,var(--surface),var(--surface2))}
 .skill-card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
 .skill-filter-card{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 16px;border:1px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text);font-size:12px;font-weight:750;text-align:left;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
-.skill-filter-card span{color:#3d7650}
+.skill-filter-card.active{border-color:#477b58;background:#eaf2e7;box-shadow:0 0 0 2px rgba(71,123,88,.12)}\n.skill-filter-card span{color:#3d7650}
 .share-card-source{margin:10px 0 0;padding:7px 10px;border-radius:8px;background:#edf3ea;color:#315b43;font-size:10px;font-weight:800;letter-spacing:.3px}
 .team-match-results .generated-team{box-shadow:0 15px 40px rgba(33,67,45,.08)}
 @media(max-width:900px){.capability-grid,.platform-card-grid,.skill-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar{min-height:68px}}
 @media(max-width:600px){.capability-grid,.platform-card-grid,.skill-card-grid{grid-template-columns:1fr}.platform-discovery-head{align-items:flex-start;flex-direction:column}.capability-card{min-height:0}.top-actions .btn{min-height:40px!important;padding:0 12px!important}.menu-toggle,.top-actions .icon-btn{width:40px!important;height:40px!important;min-width:40px!important}}
+
+@media(max-width:420px){.brand{gap:8px}.brand-lockup{gap:6px;font-size:18px}.brand-lockup small{font-size:7px;letter-spacing:.8px;padding-left:6px}}

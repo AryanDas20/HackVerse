@@ -7,6 +7,7 @@ import {
 } from './data-layer.js';
 import { supabaseConfig } from './supabase-config.js';
 import { evaluateProfilePublication } from "./profile-policy.mjs";
+import { canonicalPlatform, opportunityMatchesPlatform, opportunityMatchesSkill, discoverySearchScore } from "./opportunity-search.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -1546,7 +1547,7 @@ function populateEventFilterOptions() {
   setOptions("#eventCountry", [...new Set(events.map(e => e.country || "").filter(Boolean))], "All event countries");
   setOptions("#eventRegion", [...new Set(events.map(e => e.region || e.state || "").filter(Boolean))], "All regions");
   setOptions("#eventTrack", [...new Set(events.flatMap(e => e.tracks || e.tags || []))], "All tracks");
-  setOptions("#eventSource", [...new Set(events.map(e => e.sourceName || e.sourcePlatform || "").filter(Boolean))], "All sources");
+  setOptions("#eventSource", [...new Set(events.flatMap(e => [e.sourceName, e.sourcePlatform].filter(Boolean)))], "All sources");
 }
 function filteredEvents() {
   const get = (id, fallback = "all") => $(id)?.value ?? fallback;
@@ -1569,18 +1570,18 @@ function filteredEvents() {
       : (eligibleCountries.length ? (eligibleCountries.includes("india") ? "india" : "country-specific")
       : (/india(?:n)? (?:students|residents|citizens)|only.*india|india-based|eligible in india/.test(eligibilityText) ? "india"
       : (/only (?:residents|citizens)|must be (?:a )?resident|country-specific|restricted to/.test(eligibilityText) ? "country-specific" : "unknown")));
-    const searchable = [event.title,event.organizer,event.summary,event.description,event.sourceName,event.location,event.city,event.region,event.country,event.eligibility,event.level,...(event.tracks||[]),...(event.technologies||[]),...(event.tags||[]),...(event.skills||[])].join(" ").toLowerCase();
-    const trackMatch = track === "all" || (event.tracks || event.tags || []).some(t => t.toLowerCase() === track.toLowerCase());
+    const searchScore = term ? discoverySearchScore(event, term) : 1;
+    const trackMatch = track === "all" || (event.tracks || event.tags || []).some(t => String(t).toLowerCase() === track.toLowerCase());
     const deadline = tsMillis(event.registrationDeadline);
     const costText = `${event.summary || ""} ${event.description || ""} ${event.price || ""}`;
     const explicitlyFree = event.isFree === true || /\bfree (?:to enter|registration|entry)\b|\bno (?:registration )?fee\b|₹\s*0(?:\.00)?|\$\s*0(?:\.00)?/i.test(costText);
     const explicitlyPaid = event.isFree === false || /\bpaid (?:entry|registration)\b|\bregistration fee\b|\bentry fee\b|\btuition fee\b/i.test(costText);
-    return (!term || searchable.includes(term))
-      && (!skill || [ ...(event.skills||[]), ...(event.technologies||[]), ...(event.tracks||[]) ].join(" ").toLowerCase().includes(skill))
+    return searchScore > 0
+      && (!skill || opportunityMatchesSkill(event, skill))
       && (category === "all" || categoryValue === category)
       && (mode === "all" || eventMode.toLowerCase() === mode.toLowerCase())
       && trackMatch
-      && (source === "all" || String(event.sourceName || event.sourcePlatform || "").toLowerCase() === source.toLowerCase())
+      && (source === "all" || opportunityMatchesPlatform(event, source))
       && (country === "all" || eventCountry === country.toLowerCase())
       && (region === "all" || eventRegion === region.toLowerCase())
       && (eligibilityFilter === "all" || eligibilityScope === eligibilityFilter || (eligibilityFilter === "india" && eligibilityScope === "worldwide"))
@@ -1589,10 +1590,11 @@ function filteredEvents() {
       && (deadlineFilter === "all" || (deadlineFilter === "open" ? !deadline : deadline && deadline >= now && deadline <= now + Number(deadlineFilter)*86400000));
   });
   const sort = get("#eventSort");
-  if (sort === "deadline") list.sort((a,b) => (tsMillis(a.registrationDeadline) || Number.MAX_SAFE_INTEGER) - (tsMillis(b.registrationDeadline) || Number.MAX_SAFE_INTEGER));
-  if (sort === "newest") list.sort((a,b) => tsMillis(b.createdAt || b.updatedAt || b.ingestedAt) - tsMillis(a.createdAt || a.updatedAt || a.ingestedAt));
-  if (sort === "prize") list.sort((a,b) => (Number(b.prizePool) || 0) - (Number(a.prizePool) || 0));
-  if (sort === "title") list.sort((a,b) => String(a.title||"").localeCompare(String(b.title||"")));
+  if (term) list.sort((a,b) => discoverySearchScore(b, term) - discoverySearchScore(a, term));
+  if (!term && sort === "deadline") list.sort((a,b) => (tsMillis(a.registrationDeadline) || Number.MAX_SAFE_INTEGER) - (tsMillis(b.registrationDeadline) || Number.MAX_SAFE_INTEGER));
+  if (!term && sort === "newest") list.sort((a,b) => tsMillis(b.createdAt || b.updatedAt || b.ingestedAt) - tsMillis(a.createdAt || a.updatedAt || a.ingestedAt));
+  if (!term && sort === "prize") list.sort((a,b) => (Number(b.prizePool) || 0) - (Number(a.prizePool) || 0));
+  if (!term && sort === "title") list.sort((a,b) => String(a.title||"").localeCompare(String(b.title||"")));
   return list;
 }
 function dateLabel(value) {
@@ -4856,12 +4858,28 @@ function bindUI() {
   $$("[data-close]").forEach(button => button.addEventListener("click", () => { const id = button.dataset.close; if (id === "profileModal") closeProfileModal(); else hideModal(id); }));
   $$(".modal-backdrop").forEach(modal => modal.addEventListener("click", e => { if (e.target === modal) { if (modal.id === "profileModal") closeProfileModal(); else hideModal(modal.id); } }));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMainNav(); closeVotersModal(); } if (e.key === "Escape") ["authModal","memberModal","groupModal","projectModal","eventModal","teamBuilderModal","manageGroupModal"].forEach(hideModal); if (e.key === "Escape") { closeProfileModal(); if(currentRouteName()==="aiwish") navigateToRoute("home"); else { $("#aiPanel").hidden = true; setAiHistoryOpen(false); $("#aiLaunchBtn").setAttribute("aria-expanded", "false"); } } });
-  ["#eventSearch","#eventSkill","#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(sel=>{const el=$(sel);if(el){el.addEventListener(el.tagName==="INPUT"?"input":"change",()=>{allEventsVisible=24;renderEvents();});}});
-  document.querySelectorAll("[data-platform-filter]").forEach(card=>card.addEventListener("click",()=>{const source=card.dataset.platformFilter;const select=$("#eventSource");const option=[...select.options].find(o=>o.value.toLowerCase().includes(source.toLowerCase()));if(option)select.value=option.value;else select.value="all";$("#eventSearch").value=source;$("#eventCategory").value="hackathon";allEventsVisible=24;renderEvents();document.querySelectorAll("[data-platform-filter]").forEach(x=>x.classList.toggle("active",x===card));$("#eventGridAll").scrollIntoView({behavior:"smooth",block:"start"});}));
-  document.querySelectorAll("[data-skill-filter]").forEach(card=>card.addEventListener("click",()=>{$("#eventSkill").value=card.dataset.skillFilter;allEventsVisible=24;renderEvents();$("#eventGridAll").scrollIntoView({behavior:"smooth",block:"start"});}));
-  $("#clearPlatformFilter")?.addEventListener("click",()=>{if($("#eventSource"))$("#eventSource").value="all";if($("#eventCategory"))$("#eventCategory").value="all";document.querySelectorAll("[data-platform-filter]").forEach(x=>x.classList.remove("active"));allEventsVisible=24;renderEvents();});
+  let eventSearchTimer = null;
+  ["#eventSearch","#eventSkill"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("input",()=>{clearTimeout(eventSearchTimer);eventSearchTimer=setTimeout(()=>{allEventsVisible=24;renderEvents();syncDiscoveryCardStates();},140);});});
+  ["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("change",()=>{allEventsVisible=24;renderEvents();syncDiscoveryCardStates();});});
+  const syncDiscoveryCardStates = () => {
+    const source=$("#eventSource")?.value || "all", skill=$("#eventSkill")?.value || "";
+    document.querySelectorAll("[data-platform-filter]").forEach(card=>{const active=source!=="all"&&canonicalPlatform(source)===canonicalPlatform(card.dataset.platformFilter);card.classList.toggle("active",active);card.setAttribute("aria-pressed",String(active));});
+    document.querySelectorAll("[data-skill-filter]").forEach(card=>{const active=Boolean(skill)&&skill.toLowerCase()===card.dataset.skillFilter.toLowerCase();card.classList.toggle("active",active);card.setAttribute("aria-pressed",String(active));});
+  };
+  document.querySelectorAll("[data-platform-filter]").forEach(card=>card.addEventListener("click",()=>{
+    const select=$("#eventSource"), key=canonicalPlatform(card.dataset.platformFilter), current=select.value;
+    if(current!=="all"&&canonicalPlatform(current)===key) select.value="all";
+    else { let option=[...select.options].find(o=>o.value!=="all"&&canonicalPlatform(o.value)===key); if(!option){option=document.createElement("option");option.value=card.dataset.platformFilter;option.textContent=card.dataset.platformFilter;select.append(option);} select.value=option.value; }
+    allEventsVisible=24;renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
+  }));
+  document.querySelectorAll("[data-skill-filter]").forEach(card=>card.addEventListener("click",()=>{
+    const input=$("#eventSkill"), value=card.dataset.skillFilter;
+    input.value=input.value.toLowerCase()===value.toLowerCase()?"":value;
+    allEventsVisible=24;renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
+  }));
+  $("#clearPlatformFilter")?.addEventListener("click",()=>{if($("#eventSource"))$("#eventSource").value="all";allEventsVisible=24;renderEvents();syncDiscoveryCardStates();});
 
-  $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"deadline":"all";});allEventsVisible=24;renderEvents();};
+  $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"deadline":"all";});allEventsVisible=24;renderEvents();syncDiscoveryCardStates();};
   $("#loadMoreEvents").onclick=()=>{allEventsVisible+=24;renderEvents();};
   $("#refreshEventsBtn").onclick = () => requireAccount() && loadEvents({ forceRefresh: true });
   // Refresh cached opportunities only when the user returns to a relevant route
