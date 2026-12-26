@@ -1,0 +1,124 @@
+/* HackTheta v22.8: brand lockup and theme-correct homepage search controls. */
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.brand-symbol {
+  display: block;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.brand-symbol-light { display: none; }
+body.light .brand-symbol-dark { display: none; }
+body.light .brand-symbol-light { display: block; }
+.brand-name-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.brand-name-wrap strong {
+  color: var(--text);
+  font: 700 22px/1 'Space Grotesk', sans-serif;
+  letter-spacing: -.8px;
+}
+.brand-name-wrap small {
+  color: var(--muted);
+  font: 600 9px/1.2 'DM Sans', sans-serif;
+  letter-spacing: .65px;
+}
+.topbar .brand-symbol { width: 43px; height: 43px; }
+.footer-top .brand-symbol { width: 46px; height: 46px; }
+.modal-brand .brand-symbol { width: 48px; height: 48px; }
+.modal-brand .brand-name-wrap strong { font-size: 24px; }
+.hv-boot-brand {
+  width: auto;
+  max-width: 88vw;
+  margin: 0 0 3px;
+}
+.brand-lockup-boot { justify-content: center; }
+.brand-lockup-boot .brand-symbol { width: 66px; height: 66px; }
+.brand-lockup-boot .brand-name-wrap strong { font-size: clamp(28px, 6vw, 38px); }
+.brand-lockup-boot .brand-name-wrap small { font-size: 11px; }
+
+/* Homepage hero search: dark theme */
+.hero-search {
+  background: #20392c !important;
+  border: 1px solid rgba(175, 200, 180, .42) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .22) !important;
+}
+.hero-search input,
+.hero-search input:focus {
+  color: #f4f3e9 !important;
+  caret-color: #d5e7d6;
+}
+.hero-search input::placeholder { color: #b6c5b7 !important; opacity: 1; }
+.hero-search .search-icon { color: #c4d8c7 !important; }
+.hero-search .search-submit {
+  background: #a9c5ad !important;
+  color: #17291e !important;
+}
+
+/* Light theme: warm cream surface, dark readable text and forest action. */
+body.light .hero-search {
+  background: #fffdf7 !important;
+  border-color: #b8cbb9 !important;
+  box-shadow: 0 10px 30px rgba(44, 76, 52, .10) !important;
+}
+body.light .hero-search input,
+body.light .hero-search input:focus { color: #20392c !important; caret-color: #3e5f4d; }
+body.light .hero-search input::placeholder { color: #718174 !important; opacity: 1; }
+body.light .hero-search .search-icon { color: #496b55 !important; }
+body.light .hero-search .search-submit {
+  background: #3e5f4d !important;
+  color: #fff !important;
+}
+
+/* Main opportunity discovery search fields only; leave unrelated forms untouched. */
+.opportunity-filters input[type="search"],
+.opportunity-filters input[type="text"],
+.filter-wide input[type="search"],
+#eventSearch {
+  background: #20392c !important;
+  color: #f4f3e9 !important;
+  border: 1px solid rgba(175, 200, 180, .38) !important;
+  caret-color: #d5e7d6;
+}
+.opportunity-filters input[type="search"]::placeholder,
+.filter-wide input[type="search"]::placeholder,
+#eventSearch::placeholder { color: #b6c5b7 !important; opacity: 1; }
+body.light .opportunity-filters input[type="search"],
+body.light .opportunity-filters input[type="text"],
+body.light .filter-wide input[type="search"],
+body.light #eventSearch {
+  background: #fffdf7 !important;
+  color: #20392c !important;
+  border-color: #b8cbb9 !important;
+  caret-color: #3e5f4d;
+}
+body.light .opportunity-filters input[type="search"]::placeholder,
+body.light .filter-wide input[type="search"]::placeholder,
+body.light #eventSearch::placeholder { color: #718174 !important; opacity: 1; }
+.hero-search:focus-within,
+.opportunity-filters input[type="search"]:focus,
+#eventSearch:focus {
+  outline: 2px solid rgba(132, 177, 141, .45);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .topbar .brand-symbol { width: 35px; height: 35px; }
+  .brand-lockup { gap: 7px; }
+  .brand-name-wrap strong { font-size: 19px; }
+  .brand-name-wrap small { font-size: 8px; }
+  .footer-top .brand-symbol { width: 40px; height: 40px; }
+}
