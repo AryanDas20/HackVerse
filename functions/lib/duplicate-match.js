@@ -45,10 +45,21 @@ function isSafeTitleDuplicate(candidate, existing) {
 
   const orgA = reliableOrganizer(candidate);
   const orgB = reliableOrganizer(existing);
-  if (orgA && orgB && orgA === orgB) return true;
+  const dateFields = ["registrationDeadline", "startAt", "endAt"];
+  const datesA = dateFields.map(key => millis(candidate[key])).filter(value => value !== null);
+  const datesB = dateFields.map(key => millis(existing[key])).filter(value => value !== null);
+  const dateMatches = dateFields.some(key => sameDate(candidate[key], existing[key]));
+  const locationA = normalizeIdentity(candidate.location || candidate.city);
+  const locationB = normalizeIdentity(existing.location || existing.city);
 
-  const dates = ["registrationDeadline", "startAt", "endAt"];
-  const dateMatches = dates.some(key => sameDate(candidate[key], existing[key]));
+  // The same organiser can run an annual event with an unchanged title. If both
+  // providers give dates, require those dates to agree before merging editions.
+  if (orgA && orgB && orgA === orgB) {
+    if (datesA.length && datesB.length) return dateMatches;
+    if (locationA && locationB && !sameLocation(candidate.location || candidate.city, existing.location || existing.city)) return false;
+    return true;
+  }
+
   return dateMatches && sameLocation(candidate.location || candidate.city, existing.location || existing.city);
 }
 

@@ -20,6 +20,10 @@ All HackTheta product features are available without payment. The app does not c
 
 For an older deployment, cancel any active PayU recurring mandates in the PayU merchant dashboard before retiring the merchant integration. Removing application code does not cancel a mandate already stored by the payment provider. After exporting any records you need to retain, the optional `supabase-remove-billing.sql` script removes the obsolete billing tables from Supabase.
 
+## Hackathon discovery coverage
+
+HackVerse checks multiple public platform connectors, independent event calendars, RSS aggregators and public catalogues. Read [`HACKVERSE_HACKATHON_DISCOVERY.md`](./HACKVERSE_HACKATHON_DISCOVERY.md) for the source list, refresh schedule, pagination monitoring, and the one-time Brabble API-key setup needed for its broadest hackathon feed. No public-web crawler can guarantee every private, login-only or unindexed event.
+
 ## Feature map
 
 - **Home:** Choose the default landing feed: overview, public posts, following posts, Builds, or opportunities. The preference is saved locally and to the user preference table.

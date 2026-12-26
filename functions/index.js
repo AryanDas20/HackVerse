@@ -4,7 +4,8 @@ const { getDatabase, FieldValue, Timestamp, upsertDocuments } = require("./lib/s
 const { resolveEventId } = require("./lib/event-id");
 const { cleanText } = require("./lib/clean-text");
 const { findListingArray } = require("./lib/listing-array");
-const { isSafeTitleDuplicate } = require("./lib/duplicate-match");
+const { isSafeTitleDuplicate, normalizeIdentity } = require("./lib/duplicate-match");
+const { buildCandidate: buildPublicHackathonCandidate } = require("./lib/public-hackathon-sources");
 const { extractDeadline } = require("./lib/deadline");
 const { OPPORTUNITY_CATEGORIES, classifyOpportunity } = require("./lib/opportunity-category");
 const logger = console;
@@ -166,29 +167,97 @@ function isDuplicateCandidate(data) {
   // Publish only classified developer-learning or technology competition listings with secure HTTPS source links.
   return Boolean(data && data.title && data.sourceUrl && data.discoveryScore >= 65 && ["hackathon","coding-event","case-competition","bootcamp","course","certification","internship","scholarship","fellowship","grant","research","competition","volunteering"].includes(data.category));
 }
-const RUN_SEEN_URLS = new Set();
-const RUN_SEEN_TITLES = new Set();
+const RUN_SEEN_URLS = new Map();
 
-// Supabase is used for server-side discovery writes. The old implementation used a transaction
-// that read multiple fingerprint/event documents for every candidate and then
-// wrote three documents. With hundreds/thousands of candidates this could burn
-// through the daily read/write quota before discovery even reached later sources.
-//
-// The quota-safe strategy is intentionally idempotent:
-//   * candidate.id is already a SHA-256 hash of canonical sourceUrl
-//   * the event is therefore written directly to hackathons/{candidate.id}
-//   * duplicate URLs in the same run are skipped in memory
-//   * fingerprint collections are no longer read/written during ingestion
-// This keeps one candidate to one hackathon database write while retaining URL-level
-// deduplication and safe repeat runs.
+// Discovery deduplicates within a complete run before writing. All source families
+// are collected first, so a richer provider record can enrich an earlier RSS record
+// without leaving a second document behind in the database. Event IDs remain stable
+// hashes of their canonical source URL; same-title events only merge when the
+// organiser or date/location evidence confirms they are the same event.
 const RUN_PENDING = new Map();
+const RUN_SEEN_CANDIDATES = new Map();
+
+function candidateQuality(candidate) {
+  const detailFields = ["organizer", "summary", "description", "registrationDeadline", "startAt", "endAt", "mode", "location", "prize", "eligibility", "teamSize", "isFree"];
+  const richness = detailFields.reduce((count, key) => count + (candidate?.[key] !== null && candidate?.[key] !== undefined && candidate?.[key] !== "" ? 1 : 0), 0);
+  return (Number(candidate?.discoveryScore) || 0) * 100 + richness;
+}
+
+function mergeDuplicateCandidates(left, right) {
+  const winner = candidateQuality(left) >= candidateQuality(right) ? left : right;
+  const other = winner === left ? right : left;
+  const sourceIds = [...new Set([...(left.sourceIds || []), ...(right.sourceIds || [])].filter(Boolean))];
+  const sourceNames = [...new Set([...(left.sourceNames || []), ...(right.sourceNames || []), left.sourceName, right.sourceName].filter(Boolean))];
+  const alternateSourceUrls = [...new Set([
+    ...(left.alternateSourceUrls || []), ...(right.alternateSourceUrls || []), left.sourceUrl, right.sourceUrl
+  ].filter(url => url && url !== winner.sourceUrl))];
+  return {
+    ...other,
+    ...winner,
+    sourceIds,
+    sourceNames,
+    alternateSourceUrls,
+    firstSeenAt: left.firstSeenAt || right.firstSeenAt || SERVER_TIME(),
+    updatedAt: SERVER_TIME(),
+    lastSeenAt: SERVER_TIME()
+  };
+}
+
+function replaceRunCandidate(previous, next) {
+  if (!previous || !next) return;
+  if (previous.id !== next.id) RUN_PENDING.delete(previous.id);
+  RUN_PENDING.set(next.id, {
+    ...next,
+    firstSeenAt: previous.firstSeenAt || next.firstSeenAt || SERVER_TIME(),
+    updatedAt: SERVER_TIME(),
+    lastSeenAt: SERVER_TIME()
+  });
+  for (const [url, id] of RUN_SEEN_URLS.entries()) if (id === previous.id) RUN_SEEN_URLS.set(url, next.id);
+  if (previous.sourceUrl) RUN_SEEN_URLS.set(canonicalUrl(previous.sourceUrl), next.id);
+  if (next.sourceUrl) RUN_SEEN_URLS.set(canonicalUrl(next.sourceUrl), next.id);
+  for (const [identity, candidates] of RUN_SEEN_CANDIDATES.entries()) {
+    const updated = candidates.map(candidate => candidate.id === previous.id ? next : candidate);
+    RUN_SEEN_CANDIDATES.set(identity, updated);
+  }
+}
+
 async function storeCandidate(candidate) {
   if (!candidate || !candidate.id || !candidate.sourceUrl) return { eventId: candidate?.id || "", duplicate: false, skipped: true };
   const urlKey = canonicalUrl(candidate.sourceUrl);
-  const titleKey = `${candidate.category || ""}:${String(candidate.titleKey || "")}`;
-  if (RUN_SEEN_URLS.has(urlKey) || (titleKey && RUN_SEEN_TITLES.has(titleKey))) return { eventId: candidate.id, duplicate: true, skipped: true };
-  RUN_SEEN_URLS.add(urlKey);
-  if (titleKey) RUN_SEEN_TITLES.add(titleKey);
+  if (!urlKey) return { eventId: candidate.id, duplicate: false, skipped: true };
+
+  // Exact URLs are the strongest duplicate signal. Prefer the richer direct-provider
+  // record when the same URL appears in an RSS feed and a platform connector.
+  const existingUrlId = RUN_SEEN_URLS.get(urlKey);
+  if (existingUrlId) {
+    const existing = RUN_PENDING.get(existingUrlId);
+    if (existing) {
+      const merged = mergeDuplicateCandidates(existing, candidate);
+      replaceRunCandidate(existing, merged);
+      return { eventId: merged.id, duplicate: true, skipped: true };
+    }
+    return { eventId: existingUrlId, duplicate: true, skipped: true };
+  }
+
+  // Do not deduplicate on title alone. Colleges and organisers often reuse titles such
+  // as "AI Hackathon 2027"; only merge when the organiser or date/location evidence
+  // confirms these are the same event.
+  const identity = `${candidate.category || ""}:${normalizeIdentity(candidate.title)}`;
+  const possibleMatches = RUN_SEEN_CANDIDATES.get(identity) || [];
+  const matchIndex = possibleMatches.findIndex(existing => isSafeTitleDuplicate(candidate, existing));
+  if (matchIndex >= 0) {
+    const existing = possibleMatches[matchIndex];
+    const merged = mergeDuplicateCandidates(existing, candidate);
+    replaceRunCandidate(existing, merged);
+    possibleMatches[matchIndex] = merged;
+    RUN_SEEN_CANDIDATES.set(identity, possibleMatches);
+    RUN_SEEN_URLS.set(urlKey, merged.id);
+    return { eventId: merged.id, duplicate: true, skipped: true };
+  }
+
+  RUN_SEEN_URLS.set(urlKey, candidate.id);
+  possibleMatches.push(candidate);
+  RUN_SEEN_CANDIDATES.set(identity, possibleMatches);
   RUN_PENDING.set(candidate.id, { ...candidate, firstSeenAt: candidate.firstSeenAt || SERVER_TIME(), updatedAt: SERVER_TIME(), lastSeenAt: SERVER_TIME() });
   return { eventId: candidate.id, duplicate: false, skipped: false };
 }
@@ -197,12 +266,18 @@ async function flushStoreBuffer() {
     const path = `hackathons/${data.id}`;
     return { path, collection_path: "hackathons", doc_id: data.id, data, owner_uid: null, participants: null, updated_at: new Date().toISOString() };
   });
-  RUN_PENDING.clear();
   for (let i = 0; i < rows.length; i += 250) await upsertDocuments(rows.slice(i, i + 250));
+  RUN_PENDING.clear();
   return rows.length;
 }
 
 const DEFAULT_RSS_SOURCES = [
+  { id: "rss-hackalendar-global", name: "Hackalendar Global Hackathons", platform: "Hackalendar", category: "hackathon", type: "rss", feedUrl: "https://hackalendar.com/feed.xml", enabled: true, autoPublish: true },
+  { id: "rss-hackathon-tracker", name: "Hackathon Tracker — New Listings", platform: "Hackathon Tracker", category: "hackathon", type: "rss", feedUrl: "https://hackathontracker.com/feeds/new.xml", enabled: true, autoPublish: true },
+  { id: "rss-brabble-hackathons", name: "Brabble.ai — All Open Hackathons", platform: "Brabble.ai", category: "hackathon", type: "rss", feedUrl: "https://brabble.ai/rss/hackathons.xml", enabled: true, autoPublish: true },
+  { id: "rss-brabble-devfolio", name: "Brabble.ai Devfolio Feed", platform: "Brabble.ai", category: "hackathon", type: "rss", feedUrl: "https://brabble.ai/rss/platforms/devfolio.xml", enabled: true, autoPublish: true },
+  { id: "rss-brabble-hackerearth", name: "Brabble.ai HackerEarth Feed", platform: "Brabble.ai", category: "hackathon", type: "rss", feedUrl: "https://brabble.ai/rss/platforms/hackerearth.xml", enabled: true, autoPublish: true },
+  { id: "rss-brabble-hack-club", name: "Brabble.ai Hack Club Feed", platform: "Brabble.ai", category: "hackathon", type: "rss", feedUrl: "https://brabble.ai/rss/platforms/hack-club.xml", enabled: true, autoPublish: true },
   { id: "rss-opportunitydesk", name: "Opportunity Desk", platform: "Opportunity Desk", category: "scholarship", type: "rss", feedUrl: "https://opportunitydesk.org/feed/", enabled: true, autoPublish: true },
   { id: "rss-scholars4dev", name: "Scholars4Dev", platform: "Scholars4Dev", category: "scholarship", type: "rss", feedUrl: "https://www.scholars4dev.com/feed/", enabled: true, autoPublish: true },
   { id: "rss-opportunitiesforyouth", name: "Opportunities for Youth", platform: "Opportunities for Youth", category: "fellowship", type: "rss", feedUrl: "https://opportunitiesforyouth.org/feed/", enabled: true, autoPublish: true },
@@ -222,7 +297,7 @@ const DEFAULT_RSS_SOURCES = [
 ];
 
 async function readEnabledSources() {
-  const snap = await db.collection("discoverySources").where("enabled", "==", true).limit(50).get();
+  const snap = await db.collection("discoverySources").where("enabled", "==", true).limit(500).get();
   const sources = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.type === "rss" && safeHttps(s.feedUrl));
   const legacy = LEGACY_FEEDS.value().split(",").map(x => safeHttps(x.trim())).filter(Boolean)
     .map(url => ({ id: sha(url).slice(0, 20), name: new URL(url).hostname, type: "rss", platform: "RSS", feedUrl: url, enabled: true, autoPublish: true }));
@@ -239,9 +314,9 @@ async function readEnabledSources() {
 // is fetched separately, so a failure at one provider does not stop the others.
 const DIRECT_PLATFORM_SOURCES = [
   // Bounded pagination with repeat-page protection; providers that ignore page= stop safely.
-  { id: "direct-unstop", name: "Unstop", platform: "Unstop", url: "https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&per_page=100&oppstatus=open", parser: "unstop", maxPages: 8 },
-  { id: "direct-devpost", name: "Devpost", platform: "Devpost", url: "https://devpost.com/api/hackathons", parser: "devpost", maxPages: 5 },
-  { id: "direct-devfolio", name: "Devfolio", platform: "Devfolio", url: "https://api.devfolio.co/api/hackathons?page=1", parser: "generic", maxPages: 5 },
+  { id: "direct-unstop", name: "Unstop", platform: "Unstop", url: "https://unstop.com/api/public/opportunity/search-result?opportunity=hackathons&per_page=100&oppstatus=open", parser: "unstop", pageSize: 100, maxPages: 30 },
+  { id: "direct-devpost", name: "Devpost", platform: "Devpost", url: "https://devpost.com/api/hackathons", parser: "devpost", pageSize: 20, maxPages: 25 },
+  { id: "direct-devfolio", name: "Devfolio", platform: "Devfolio", url: "https://api.devfolio.co/api/hackathons?page=1", parser: "generic", pageSize: 20, maxPages: 15 },
   { id: "direct-hackerearth", name: "HackerEarth", platform: "HackerEarth", url: "https://www.hackerearth.com/chrome-extension/events/", parser: "generic", maxPages: 1 }
 ];
 function firstValue(...values) { return values.find(v => v !== undefined && v !== null && v !== ""); }
@@ -343,16 +418,21 @@ function directPageIdentity(row) {
 }
 async function fetchDirectPlatform(platform) {
   const collected = [], seenRows = new Set(), seenPages = new Set();
-  const pageCount = Math.max(1, Math.min(Number(platform.maxPages) || 1, 10));
+  const pageCount = Math.max(1, Math.min(Number(platform.maxPages) || 1, 50));
+  let pagesFetched = 0;
+  let lastPageSize = 0;
+  let warning = "";
   for (let page = 1; page <= pageCount; page++) {
     const endpoint = new URL(platform.url);
     if (platform.maxPages > 1) endpoint.searchParams.set("page", String(page));
+    if (platform.pageSize && platform.parser === "unstop") endpoint.searchParams.set("per_page", String(platform.pageSize));
     const response = await fetch(endpoint, {
       headers: { "Accept": "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (compatible; HackVerseDiscovery/1.0)" },
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) {
       if (page === 1) throw new Error(`HTTP ${response.status} on page ${page}`);
+      warning = `Provider returned HTTP ${response.status} on page ${page}; earlier pages were retained.`;
       break;
     }
     const body = await response.json();
@@ -364,9 +444,14 @@ async function fetchDirectPlatform(platform) {
       rows = findListingArray(body);
       if (!rows.length && page === 1) throw new Error("No listing array found in provider response");
     }
+    pagesFetched = page;
+    lastPageSize = rows.length;
     if (!rows.length) break;
     const fingerprint = sha(rows.map(directPageIdentity).join("|"));
-    if (seenPages.has(fingerprint)) break;
+    if (seenPages.has(fingerprint)) {
+      warning = "Provider repeated a page; pagination stopped to prevent duplicate imports.";
+      break;
+    }
     seenPages.add(fingerprint);
     let added = 0;
     for (const row of rows) {
@@ -376,15 +461,18 @@ async function fetchDirectPlatform(platform) {
       collected.push(row); added++;
     }
     if (added === 0) break;
-    if (platform.parser === "unstop" && rows.length < 100) break;
+    if (platform.pageSize && rows.length < platform.pageSize) break;
   }
-  return collected;
+  const pageCapReached = pageCount > 1 && pagesFetched === pageCount && lastPageSize >= (platform.pageSize || 1) && !warning;
+  if (pageCapReached) warning = `Configured page cap (${pageCount}) reached; increase maxPages if the provider still has more listings.`;
+  return { rows: collected, pagesFetched, pageCapReached, warning };
 }
 async function ingestDirectPlatforms(summary) {
   for (const platform of DIRECT_PLATFORM_SOURCES) {
     summary.sourceCount++;
     try {
-      const rows = await fetchDirectPlatform(platform);
+      const pageResult = await fetchDirectPlatform(platform);
+      const rows = pageResult.rows;
       summary.fetched += rows.length;
       let published = 0;
       const diagnostics = { missingTitle: 0, missingUrl: 0, expiredDeadline: 0, expiredEnd: 0, rejectedQuality: 0, duplicates: 0 };
@@ -400,7 +488,9 @@ async function ingestDirectPlatforms(summary) {
       await db.collection("discoverySources").doc(platform.id).set({
         name: platform.name, platform: platform.platform, type: "direct-api", enabled: true,
         lastRunAt: SERVER_TIME(), lastError: null, lastItemCount: rows.length, lastPublishedCount: published,
-        sourceUrl: platform.url, maxPages: platform.maxPages || 1, diagnostics, updatedAt: SERVER_TIME()
+        sourceUrl: platform.url, maxPages: platform.maxPages || 1, pagesFetched: pageResult.pagesFetched,
+        pageCapReached: pageResult.pageCapReached, lastWarning: pageResult.warning || null,
+        diagnostics, updatedAt: SERVER_TIME()
       }, { merge: true });
       console.log(`[direct:${platform.name}] fetched=${rows.length} published=${published} skipped=${JSON.stringify(diagnostics)}`);
     } catch (error) {
@@ -416,9 +506,126 @@ async function ingestDirectPlatforms(summary) {
 }
 
 
-// Optional Brabble aggregator API. The API key is read only in the discovery runner,
-// never exposed to the browser. Pages are cached in hackathon database and source attribution
-// is retained on each listing; registrations still point to the organiser's URL.
+// Convert third-party public-calendar rows into the same canonical hackathon record shape.
+async function recordPublicAggregatorCandidate(item, source, summary) {
+  const candidate = buildPublicHackathonCandidate(item, source);
+  if (!candidate) return false;
+  const sourceUrl = canonicalUrl(candidate.sourceUrl);
+  if (!sourceUrl) return false;
+  candidate.sourceUrl = sourceUrl;
+  candidate.id = sha(sourceUrl).slice(0, 40);
+  candidate.titleKey = sha(`hackathon:${normalizeIdentity(candidate.title)}`).slice(0, 40);
+  for (const field of ["registrationDeadline", "startAt", "endAt", "sourcePublishedAt"]) {
+    if (candidate[field] instanceof Date) candidate[field] = Timestamp.fromDate(candidate[field]);
+  }
+  candidate.ingestedAt = SERVER_TIME();
+  candidate.updatedAt = SERVER_TIME();
+  candidate.lastSeenAt = SERVER_TIME();
+  if (!isDuplicateCandidate(candidate)) return false;
+  summary.relevant++;
+  const stored = await storeCandidate(candidate);
+  if (stored.duplicate) summary.duplicates++;
+  summary.published++;
+  return true;
+}
+
+// Hackalendar exposes a free, no-key JSON API with offset pagination. It provides
+// another independently curated global calendar in addition to its RSS feed.
+async function ingestHackalendarApi(summary) {
+  const source = { id: "hackalendar-public-api", name: "Hackalendar Public API" };
+  summary.sourceCount++;
+  let fetched = 0;
+  let imported = 0;
+  let offset = 0;
+  let hasMore = false;
+  let pagesFetched = 0;
+  const seenPages = new Set();
+  try {
+    for (let page = 0; page < 10; page++) {
+      const endpoint = new URL("https://hackalendar.com/api/events");
+      endpoint.search = new URLSearchParams({ limit: "200", offset: String(offset) }).toString();
+      const response = await fetch(endpoint, {
+        headers: { Accept: "application/json", "User-Agent": "HackVerseDiscovery/1.0" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error(`Hackalendar API returned HTTP ${response.status}`);
+      const payload = await response.json();
+      const rows = Array.isArray(payload.data) ? payload.data : Array.isArray(payload.events) ? payload.events : [];
+      if (!rows.length) {
+        if (page === 0) throw new Error("Hackalendar API response did not contain a data array.");
+        break;
+      }
+      const fingerprint = sha(rows.map(row => String(row.id || row.slug || row.url || row.title || "")).join("|"));
+      if (seenPages.has(fingerprint)) break;
+      seenPages.add(fingerprint);
+      pagesFetched = page + 1;
+      fetched += rows.length;
+      summary.fetched += rows.length;
+      for (const row of rows) if (await recordPublicAggregatorCandidate(row, source, summary)) imported++;
+      const meta = payload.meta || {};
+      hasMore = meta.hasMore === true;
+      if (!hasMore) break;
+      const nextOffset = Number(meta.nextOffset);
+      offset = Number.isFinite(nextOffset) && nextOffset > offset ? nextOffset : offset + rows.length;
+    }
+    const pageCapReached = hasMore && pagesFetched >= 10;
+    await db.collection("discoverySources").doc(source.id).set({
+      name: source.name, platform: "Hackalendar", type: "public-api", enabled: true,
+      sourceUrl: "https://hackalendar.com/api/events", lastRunAt: SERVER_TIME(), lastError: null,
+      lastWarning: pageCapReached ? "The 2,000-event run cap was reached; more calendar rows remain." : null,
+      pageCapReached, pagesFetched, lastItemCount: fetched, lastPublishedCount: imported, maxPages: 10, updatedAt: SERVER_TIME()
+    }, { merge: true });
+  } catch (error) {
+    const message = String(error.message || error).slice(0, 220);
+    summary.errors.push({ source: source.name, message });
+    await db.collection("discoverySources").doc(source.id).set({
+      name: source.name, platform: "Hackalendar", type: "public-api", enabled: true,
+      sourceUrl: "https://hackalendar.com/api/events", lastRunAt: SERVER_TIME(), lastError: message,
+      pagesFetched, lastItemCount: fetched, lastPublishedCount: imported, updatedAt: SERVER_TIME()
+    }, { merge: true }).catch(() => {});
+    logger.warn("Hackalendar API ingestion failed", { error: message });
+  }
+}
+
+// This community-maintained JSON catalogue is supplementary rather than authoritative.
+// We verify its submission-period end date before importing because its open flag can lag.
+async function ingestOpenHackathonsApi(summary) {
+  const source = { id: "open-hackathons-community-api", name: "Open Hackathons Community API" };
+  const endpoint = "https://webdevharsha.github.io/open-hackathons-api/data.json";
+  summary.sourceCount++;
+  let fetched = 0;
+  let imported = 0;
+  try {
+    const response = await fetch(endpoint, {
+      headers: { Accept: "application/json", "User-Agent": "HackVerseDiscovery/1.0" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error(`Open Hackathons API returned HTTP ${response.status}`);
+    const payload = await response.json();
+    const rows = Array.isArray(payload.hackathons) ? payload.hackathons : [];
+    if (!rows.length) throw new Error("Open Hackathons API returned no hackathons array.");
+    fetched = rows.length;
+    for (const row of rows) if (await recordPublicAggregatorCandidate(row, source, summary)) imported++;
+    summary.fetched += fetched;
+    await db.collection("discoverySources").doc(source.id).set({
+      name: source.name, platform: "Open Hackathons", type: "public-api", enabled: true,
+      sourceUrl: endpoint, lastRunAt: SERVER_TIME(), lastError: null,
+      lastUpdatedAt: payload.last_updated || null, lastItemCount: fetched,
+      lastPublishedCount: imported, updatedAt: SERVER_TIME()
+    }, { merge: true });
+  } catch (error) {
+    const message = String(error.message || error).slice(0, 220);
+    summary.errors.push({ source: source.name, message });
+    await db.collection("discoverySources").doc(source.id).set({
+      name: source.name, platform: "Open Hackathons", type: "public-api", enabled: true,
+      sourceUrl: endpoint, lastRunAt: SERVER_TIME(), lastError: message,
+      lastItemCount: fetched, lastPublishedCount: imported, updatedAt: SERVER_TIME()
+    }, { merge: true }).catch(() => {});
+    logger.warn("Open Hackathons community API ingestion failed", { error: message });
+  }
+}
+
+// Optional Brabble aggregator API. Its key is read only by the server-side discovery runner.
 async function ingestBrabbleListings(summary) {
   const apiKey = BRABBLE_API_KEY.value().trim();
   const sourceId = "brabble-aggregator-api";
@@ -436,7 +643,7 @@ async function ingestBrabbleListings(summary) {
   let fetchedCount = 0;
   let published = 0;
   try {
-    const maxRowsPerRun = 1000; // five 200-row pages; below the provider's 1,000-request/day free quota.
+    const maxRowsPerRun = 6000; // thirty 200-row pages per run; daily request usage remains bounded.
     while (offset < total && offset < maxRowsPerRun) {
       const endpoint = new URL("https://brabble.ai/api/listings");
       endpoint.search = new URLSearchParams({ hub: "hackathons", limit: "200", offset: String(offset) }).toString();
@@ -513,11 +720,13 @@ async function ingestBrabbleListings(summary) {
       offset += rows.length;
       if (!rows.length || rows.length < 200 || offset >= total) break;
     }
+    const pageCapReached = offset < total && fetchedCount >= maxRowsPerRun;
     await db.collection("discoverySources").doc(sourceId).set({
       name: "Brabble.ai Aggregator (hackathons hub)", platform: "Brabble.ai", type: "api", enabled: true,
       sourceUrl: "https://brabble.ai/api/listings?hub=hackathons", lastRunAt: SERVER_TIME(), lastError: null,
+      lastWarning: pageCapReached ? `Run cap reached after ${fetchedCount} of ${total} listings.` : null,
       lastItemCount: fetchedCount, lastPublishedCount: published, totalAvailable: total,
-      maxRowsPerRun, updatedAt: SERVER_TIME()
+      pageCapReached, maxRowsPerRun, updatedAt: SERVER_TIME()
     }, { merge: true });
   } catch (error) {
     const message = String(error.message || error).slice(0, 220);
@@ -618,7 +827,8 @@ const DEFAULT_HTML_CATALOGS = [
 
   // Additional global opportunity sources. These are public catalogue pages; the
   // generic connector only publishes links that match the source domain/path rules.
-  { id: "mlh-hackathons", name: "Major League Hacking", platform: "MLH", category: "hackathon", url: "https://mlh.io/seasons/2026/events", allow: /mlh\.io/i, pathAllow: /events|hackathon|season/i, maxPages: 5, maxRows: 500, sitemap: true },
+  { id: "mlh-hackathons", name: "Major League Hacking Hack Days", platform: "MLH", category: "hackathon", url: "https://www.mlh.com/programs/hack-days/events", allow: /events\.mlh\.io/i, pathAllow: /\/events\//i, maxPages: 2, maxRows: 500 },
+  { id: "hack2skill-hackathons", name: "Hack2Skill Hackathons", platform: "Hack2Skill", category: "hackathon", url: "https://hack2skill.com/hackathons-listing", allow: /hack2skill\.com/i, pathAllow: /hackathon|event|challenge/i, maxPages: 6, maxRows: 1000, sitemap: true },
   { id: "dorahacks-hackathons", name: "DoraHacks Hackathons", platform: "DoraHacks", category: "hackathon", url: "https://dorahacks.io/hackathon", allow: /dorahacks\.io/i, pathAllow: /hackathon|buidl/i, maxPages: 5, maxRows: 500, sitemap: true },
   { id: "ethglobal-events", name: "ETHGlobal Events", platform: "ETHGlobal", category: "hackathon", url: "https://ethglobal.com/events", allow: /ethglobal\.com/i, pathAllow: /events|hackathon/i, maxPages: 4, maxRows: 400, sitemap: true },
   { id: "leetcode-contests", name: "LeetCode Contests", platform: "LeetCode", category: "coding-event", url: "https://leetcode.com/contest/", allow: /leetcode\.com/i, pathAllow: /contest/i, maxPages: 3, maxRows: 250 },
@@ -736,9 +946,10 @@ function extractSitemapLocations(xml, max = 5000) {
   return [...new Set(out)];
 }
 async function discoverSitemapUrls(source, budgetMs) {
-  if (!source.sitemap) return [];
+  if (!source.sitemap) return { urls: [], warnings: [] };
   const deadline = Date.now() + budgetMs;
   const candidates = new Set();
+  const warnings = [];
   try {
     const robotsUrl = new URL('/robots.txt', source.url).toString();
     const response = await fetch(robotsUrl, { headers: { Accept: 'text/plain', 'User-Agent': 'HackVerseDiscovery/4.0' }, signal: AbortSignal.timeout(8000) });
@@ -761,6 +972,7 @@ async function discoverSitemapUrls(source, budgetMs) {
   const visited = new Set();
   const pageUrls = new Set();
   const queue = [...candidates].slice(0, 4);
+  if (candidates.size > 4) warnings.push('Sitemap discovery started with only the first 4 sitemap indexes.');
   while (queue.length && Date.now() < deadline && visited.size < 8 && pageUrls.size < 3000) {
     const sitemapUrl = queue.shift();
     if (visited.has(sitemapUrl)) continue;
@@ -769,14 +981,19 @@ async function discoverSitemapUrls(source, budgetMs) {
       const response = await fetch(sitemapUrl, { headers: { Accept: 'application/xml,text/xml,text/plain', 'User-Agent': 'HackVerseDiscovery/4.0' }, signal: AbortSignal.timeout(8000) });
       if (!response.ok) continue;
       const xml = await response.text();
-      for (const loc of extractSitemapLocations(xml, 5000)) {
+      const locations = extractSitemapLocations(xml, 5000);
+      if (locations.length >= 5000) warnings.push('A sitemap reached the 5,000-URL parsing limit.');
+      for (const loc of locations) {
         if (/sitemap/i.test(loc) && visited.size + queue.length < 8) queue.push(loc);
         else if (source.allow.test(loc) && (!source.pathAllow || source.pathAllow.test(loc))) pageUrls.add(loc);
         if (pageUrls.size >= 3000) break;
       }
     } catch {}
   }
-  return [...pageUrls];
+  if (pageUrls.size >= 3000) warnings.push('Sitemap URL cap reached at 3,000 detail pages.');
+  if (queue.length && visited.size >= 8) warnings.push('Sitemap crawl cap reached after 8 sitemap files.');
+  if (queue.length && Date.now() >= deadline) warnings.push('Sitemap crawl time limit reached before all sitemap files were checked.');
+  return { urls: [...pageUrls], warnings: [...new Set(warnings)] };
 }
 async function ingestHtmlCatalogs(summary) {
   const catalogs = configuredHtmlCatalogs();
@@ -788,14 +1005,19 @@ async function ingestHtmlCatalogs(summary) {
       let pageUrl = source.url;
       const seenPages = new Set();
       const allRows = [];
+      const warnings = [];
+      let pagesFetched = 0;
+      const maxPages = Math.max(1, Math.min(Number(source.maxPages) || 2, 6));
+      const maxRows = Math.max(20, Math.min(Number(source.maxRows) || 500, 1000));
       if (source.sitemap) {
-        const sitemapUrls = await discoverSitemapUrls(source, 12000);
-        for (const sitemapUrl of sitemapUrls) {
+        const sitemapResult = await discoverSitemapUrls(source, 12000);
+        warnings.push(...sitemapResult.warnings);
+        for (const sitemapUrl of sitemapResult.urls) {
           const title = decodeUrlSlug(sitemapUrl);
           if (title && title.length >= 6) allRows.push({ title, url: sitemapUrl });
         }
       }
-      for (let page = 0; page < Math.max(1, Math.min(Number(source.maxPages) || 2, 6)) && pageUrl && !seenPages.has(pageUrl); page++) {
+      for (let page = 0; page < maxPages && pageUrl && !seenPages.has(pageUrl); page++) {
         seenPages.add(pageUrl);
         const response = await fetch(pageUrl, {
           headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "HackVerseDiscovery/3.0" },
@@ -803,14 +1025,17 @@ async function ingestHtmlCatalogs(summary) {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status} at ${pageUrl}`);
         const html = await response.text();
+        pagesFetched++;
         allRows.push(...extractHtmlLinks(html, source));
         const next = nextHtmlPage(html, source, pageUrl);
-        if (!next || seenPages.has(next)) break;
+        if (!next || seenPages.has(next)) { pageUrl = null; break; }
         pageUrl = next;
       }
+      if (pageUrl && !seenPages.has(pageUrl) && pagesFetched >= maxPages) warnings.push(`HTML pagination cap reached after ${maxPages} pages.`);
       const rowMap = new Map();
       for (const row of allRows) { const key = canonicalUrl(row.url); if (key) rowMap.set(key, row); }
-      const rows = [...rowMap.values()].slice(0, Math.max(20, Math.min(Number(source.maxRows) || 500, 1000)));
+      if (rowMap.size > maxRows) warnings.push(`Catalogue row cap reached at ${maxRows} of ${rowMap.size} discovered links.`);
+      const rows = [...rowMap.values()].slice(0, maxRows);
       let published = 0;
       let truncated = false;
       for (const row of rows) {
@@ -844,12 +1069,14 @@ async function ingestHtmlCatalogs(summary) {
         if (stored.duplicate) summary.duplicates++;
         summary.relevant++; summary.published++; published++;
       }
+      if (truncated) warnings.push(`45-second source processing budget reached; only ${published} of ${rows.length} rows were processed.`);
       await db.collection("discoverySources").doc(source.id).set({
         name: source.name, platform: source.platform, type: "html-catalog", category: source.category, enabled: true,
-        sourceUrl: source.url, lastRunAt: SERVER_TIME(), lastError: null, lastItemCount: rows.length,
+        sourceUrl: source.url, lastRunAt: SERVER_TIME(), lastError: null, lastWarning: warnings.join(' ').slice(0, 500) || null,
+        pageCapReached: warnings.length > 0, pagesFetched, maxPages, lastItemCount: rows.length,
         lastPublishedCount: published, updatedAt: SERVER_TIME()
       }, { merge: true });
-      console.log(`[catalog:${source.name}] fetched=${rows.length} published=${published}${truncated ? " truncated=source-budget" : ""}`);
+      console.log(`[catalog:${source.name}] fetched=${rows.length} published=${published}${warnings.length ? ` warning=${warnings.join('; ')}` : ""}`);
     } catch (error) {
       const message = String(error.message || error).slice(0, 220);
       summary.errors.push({ source: source.name, message });
@@ -867,7 +1094,7 @@ async function ingestHackClubRss(summary) {
   summary.sourceCount += 1;
   try {
     const feed = await parser.parseURL(source.feedUrl);
-    const items = (feed.items || []).slice(0, 120);
+    const items = (feed.items || []).slice(0, 1000);
     summary.fetched += items.length;
     let published = 0;
     for (const item of items) {
@@ -1085,7 +1312,7 @@ async function runDiscovery() {
   const discoveryStartedAt = Date.now();
   const summary = { startedAt: new Date(), sourceCount: 0, fetched: 0, relevant: 0, published: 0, held: 0, duplicates: 0, errors: [] };
   RUN_SEEN_URLS.clear();
-  RUN_SEEN_TITLES.clear();
+  RUN_SEEN_CANDIDATES.clear();
   RUN_PENDING.clear();
   try {
     const sources = await readEnabledSources(); summary.sourceCount = sources.length;
@@ -1094,7 +1321,7 @@ async function runDiscovery() {
         const feedUrl = safeHttps(source.feedUrl);
         if (!feedUrl) throw new Error("Feed URL must use HTTPS and must not point to localhost.");
         const feed = await parser.parseURL(feedUrl);
-        const items = (feed.items || []).slice(0, 120); summary.fetched += items.length;
+        const items = (feed.items || []).slice(0, 1000); summary.fetched += items.length;
         for (const item of items) {
           const candidate = parseCandidate(item, source);
           if (!candidate || !isDuplicateCandidate(candidate)) continue;
@@ -1112,18 +1339,23 @@ async function runDiscovery() {
         }
       }
     }
-    await flushStoreBuffer();
-    await ingestDirectPlatforms(summary); await flushStoreBuffer();
-    await ingestBrabbleListings(summary); await flushStoreBuffer();
-    await ingestCodeforcesContests(summary); await flushStoreBuffer();
-    await ingestOpenHpiCourses(summary); await flushStoreBuffer();
-    await ingestHackClubRss(summary); await flushStoreBuffer();
-    await ingestHtmlCatalogs(summary); await flushStoreBuffer();
-    await ingestYouTube(summary); await flushStoreBuffer();
+    // Keep all candidates in memory until every source is scanned. This is important:
+    // cross-source deduplication must finish before the database batch is committed.
+    await ingestDirectPlatforms(summary);
+    await ingestHackalendarApi(summary);
+    await ingestOpenHackathonsApi(summary);
+    await ingestBrabbleListings(summary);
+    await ingestCodeforcesContests(summary);
+    await ingestOpenHpiCourses(summary);
+    await ingestHackClubRss(summary);
+    await ingestHtmlCatalogs(summary);
+    await ingestYouTube(summary);
   } catch (error) {
     summary.errors.push({ source: "discovery", message: String(error.message || error).slice(0, 180) });
     logger.error("Discovery run failed", error);
   }
+  try { summary.stored = await flushStoreBuffer(); }
+  catch (error) { summary.errors.push({ source: "database-write", message: String(error.message || error).slice(0, 180) }); logger.error("Discovery batch write failed", error); }
   try { summary.expired = await expirePastDeadlines(); } catch (error) { summary.errors.push({ source: "expiry", message: String(error.message || error).slice(0, 180) }); }
   summary.finishedAt = new Date();
   summary.durationMs = Date.now() - discoveryStartedAt;

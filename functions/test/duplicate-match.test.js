@@ -37,3 +37,10 @@ test("does not merge different editions when dates and organisers differ", () =>
 test("does not merge across opportunity categories", () => {
   assert.equal(isSafeTitleDuplicate(base, { ...base, category: "course" }), false);
 });
+
+
+test("does not merge same-title editions from the same organiser when their dates differ", () => {
+  const olderEdition = { ...base, registrationDeadline: new Date("2026-11-20T18:00:00Z") };
+  const newerEdition = { ...base, registrationDeadline: new Date("2027-11-20T18:00:00Z") };
+  assert.equal(isSafeTitleDuplicate(newerEdition, olderEdition), false);
+});

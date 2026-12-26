@@ -1294,12 +1294,12 @@ async function saveProfile(event) {
 async function loadDiscoverySources() {
   if (!db || !isAdminUser) return;
   try {
-    const snap = await getDocs(query(collection(db, "discoverySources"), limit(50)));
+    const snap = await getDocs(query(collection(db, "discoverySources"), limit(500)));
     const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     const host = $("#discoverySourcesList");
     host.innerHTML = rows.length ? rows.map(source => {
       const lastRun = tsMillis(source.lastRunAt);
-      const health = source.lastError ? `Error: ${source.lastError}` : lastRun ? `Last checked ${new Date(lastRun).toLocaleString()} · ${Number(source.lastItemCount || 0)} fetched · ${Number(source.lastPublishedCount || 0)} published` : "Waiting for first discovery run";
+      const health = source.lastError ? `Error: ${source.lastError}` : source.lastWarning ? `Warning: ${source.lastWarning} · ${Number(source.lastItemCount || 0)} fetched` : lastRun ? `Last checked ${new Date(lastRun).toLocaleString()} · ${Number(source.lastItemCount || 0)} fetched · ${Number(source.lastPublishedCount || 0)} published` : "Waiting for first discovery run";
       const address = source.feedUrl || source.sourceUrl || "Managed connector";
       return `<div class="discovery-source-row"><div><b>${esc(source.name || "Opportunity source")}</b><small>${esc(source.platform || source.type || "RSS")} · ${esc(address)}</small><small class="source-health ${source.lastError ? "has-error" : ""}">${esc(health)}</small></div>${source.type === "rss" ? `<label class="source-toggle"><input type="checkbox" data-source-toggle="${esc(source.id)}" ${source.enabled ? "checked" : ""}> Enabled</label>` : `<span class="source-managed-label">Managed</span>`}</div>`;
     }).join("") : '<p class="muted">No sources connected yet. Add an approved public RSS feed below.</p>';
