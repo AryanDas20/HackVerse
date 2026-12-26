@@ -21,7 +21,7 @@ test('the website has no billing page, payment navigation, or checkout UI', () =
 test('AI and Career routes have no trial or paid-plan frontend redirect', () => {
   assert.doesNotMatch(app, /billingLoaded|entitlement\?\.allowed|navigateToRoute\("billing"/);
   assert.match(app, /if \(view === "career"\) initCareerWorkspace\(\)/);
-  assert.match(app, /if \(view === "pitch-arena"\) window\.dispatchEvent/);
+  assert.match(app, /if \(view === "pitch-arena"\) void loadPitchArena\(\)/);
 });
 
 test('Agent37 AI and AI Pitch Arena require sign-in but not a payment entitlement', () => {

@@ -8,13 +8,19 @@ const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 const legacyCss = fs.readFileSync(path.join(root, 'public/kyzept-branding-v22.7.css'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'public/hacktheta-v22.8-brand-search.css'), 'utf8');
 
-test('v22.8 branding and search stylesheet loads after existing theme styles', () => {
-  const refreshIndex = html.indexOf('href="hacktheta-v22.5-refresh.css"');
-  const brandingIndex = html.indexOf('href="kyzept-branding-v22.7.css"');
-  const updateIndex = html.indexOf('href="hacktheta-v22.8-brand-search.css"');
+test('v22.9 bundles the existing visual system in cascade order into one render-blocking stylesheet', () => {
+  assert.match(html, /href="\/hacktheta-v22\.9\.css"/);
+  assert.doesNotMatch(html, /<link rel="stylesheet" href="(?:styles|workspace|redesign|pitch-arena)\.css"/);
+  const bundle = fs.readFileSync(path.join(root, 'public/hacktheta-v22.9.css'), 'utf8');
+  const refreshIndex = bundle.indexOf('===== hacktheta-v22.5-refresh.css =====');
+  const brandingIndex = bundle.indexOf('===== kyzept-branding-v22.7.css =====');
+  const updateIndex = bundle.indexOf('===== hacktheta-v22.8-brand-search.css =====');
+  const performanceIndex = bundle.indexOf('===== hacktheta-v22.9-performance.css =====');
   assert.notEqual(refreshIndex, -1);
   assert.ok(brandingIndex > refreshIndex);
   assert.ok(updateIndex > brandingIndex);
+  assert.ok(performanceIndex > updateIndex);
+  assert.doesNotMatch(bundle, /@import url\('https:\/\/fonts\.googleapis\.com/);
 });
 
 test('header, footer, sign-in modal and loading splash use the Kyzept symbol with HackTheta name', () => {

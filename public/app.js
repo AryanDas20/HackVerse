@@ -12,6 +12,33 @@ import { canonicalPlatform, opportunityMatchesPlatform, opportunityMatchesSkill,
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const CONFIGURED = Boolean(supabaseConfig.url && !String(supabaseConfig.url).startsWith("YOUR_") && supabaseConfig.anonKey && !String(supabaseConfig.anonKey).startsWith("YOUR_"));
+let pitchArenaModulePromise = null;
+async function loadPitchArena() {
+  if (!pitchArenaModulePromise) {
+    const cssPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('link[data-pitch-arena-styles]');
+      if (existing) { resolve(); return; }
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = new URL("./pitch-arena.css", import.meta.url).href;
+      link.dataset.pitchArenaStyles = "true";
+      link.onload = resolve;
+      link.onerror = () => { link.remove(); reject(new Error("AI Pitch Arena styles could not be loaded.")); };
+      document.head.append(link);
+    });
+    pitchArenaModulePromise = Promise.all([cssPromise, import("./pitch-arena.js")]).catch(error => {
+      pitchArenaModulePromise = null;
+      throw error;
+    });
+  }
+  try {
+    await pitchArenaModulePromise;
+    window.dispatchEvent(new CustomEvent("hackverse:pitch-arena:route"));
+  } catch (error) {
+    console.error("AI Pitch Arena could not be loaded", error);
+    toast("AI Pitch Arena could not be loaded. Check your connection and try again.");
+  }
+}
 let currentUser = null, authMode = "signin", isAdminUser = false;
 let privateProfile = null, publicProfile = null, events = [], savedIds = new Set(), people = [], peopleDirectoryRows = [];
 let activeConversationId = null, activeConversation = null, stopConversationListener = null, stopMessageListener = null, chatReturnRoute = null;
@@ -1558,6 +1585,7 @@ function filteredEvents() {
   const cost = get("#eventCost"); const deadlineFilter = get("#eventDeadline"); const source = get("#eventSource");
   const eligibilityFilter = get("#eventEligibility");
   const now = Date.now();
+  const searchScores = term ? new Map() : null;
   let list = events.filter(event => {
     if (event.status === "expired") return false;
     const categoryValue = eventCategoryValue(event);
@@ -1571,6 +1599,7 @@ function filteredEvents() {
       : (/india(?:n)? (?:students|residents|citizens)|only.*india|india-based|eligible in india/.test(eligibilityText) ? "india"
       : (/only (?:residents|citizens)|must be (?:a )?resident|country-specific|restricted to/.test(eligibilityText) ? "country-specific" : "unknown")));
     const searchScore = term ? discoverySearchScore(event, term) : 1;
+    if (searchScores) searchScores.set(event, searchScore);
     const trackMatch = track === "all" || (event.tracks || event.tags || []).some(t => String(t).toLowerCase() === track.toLowerCase());
     const deadline = tsMillis(event.registrationDeadline);
     const costText = `${event.summary || ""} ${event.description || ""} ${event.price || ""}`;
@@ -1590,7 +1619,7 @@ function filteredEvents() {
       && (deadlineFilter === "all" || (deadlineFilter === "open" ? !deadline : deadline && deadline >= now && deadline <= now + Number(deadlineFilter)*86400000));
   });
   const sort = get("#eventSort");
-  if (term) list.sort((a,b) => discoverySearchScore(b, term) - discoverySearchScore(a, term));
+  if (term) list.sort((a,b) => searchScores.get(b) - searchScores.get(a));
   if (!term && sort === "deadline") list.sort((a,b) => (tsMillis(a.registrationDeadline) || Number.MAX_SAFE_INTEGER) - (tsMillis(b.registrationDeadline) || Number.MAX_SAFE_INTEGER));
   if (!term && sort === "newest") list.sort((a,b) => tsMillis(b.createdAt || b.updatedAt || b.ingestedAt) - tsMillis(a.createdAt || a.updatedAt || a.ingestedAt));
   if (!term && sort === "prize") list.sort((a,b) => (Number(b.prizePool) || 0) - (Number(a.prizePool) || 0));
@@ -1626,6 +1655,7 @@ function renderLearningCatalog() {
   const panel = $("#learningCatalog");
   if (!panel) return;
   const category = $("#eventCategory")?.value || "all";
+  if (panel.parentElement?.closest("[hidden]") || panel.dataset.renderedCategory === category) return;
   const configs = {
     hackathon: {
       eyebrow: "HACKATHON SOURCES", tag: "OFFICIAL DIRECTORIES", title: "Discover hackathons across more platforms.",
@@ -1730,6 +1760,7 @@ function renderLearningCatalog() {
     }
   };
   const config = configs[category];
+  panel.dataset.renderedCategory = category;
   panel.hidden = !config;
   if (!config) return;
   $("#learningCatalogEyebrow").textContent = config.eyebrow;
@@ -1741,27 +1772,43 @@ function renderLearningCatalog() {
   ).join("");
 }
 
+function bindOpportunityGridActions(grid) {
+  if (!grid || grid.dataset.actionsBound === "true") return;
+  grid.dataset.actionsBound = "true";
+  grid.addEventListener("click", event => {
+    const save = event.target.closest("[data-save]");
+    if (save && grid.contains(save)) { saveEvent(save.dataset.save); return; }
+    const view = event.target.closest("[data-view-event]");
+    if (view && grid.contains(view)) { viewEvent(view.dataset.viewEvent); return; }
+    const share = event.target.closest("[data-share-opportunity]");
+    if (share && grid.contains(share)) shareOpportunity(share.dataset.shareOpportunity);
+  });
+}
 function renderEvents() {
   const list = filteredEvents();
   renderLearningCatalog();
   const preview = $("#eventGrid"); const full = $("#eventGridAll");
-  if (preview) {
-    const homeList = events.filter(event => event.status !== "expired").slice(0, 6);
+  const previewVisible = preview && !preview.closest("[hidden]");
+  const fullVisible = full && !full.closest("[hidden]");
+  if (previewVisible) {
+    const homeList = [];
+    for (const event of events) {
+      if (event.status === "expired") continue;
+      homeList.push(event);
+      if (homeList.length === 6) break;
+    }
     $("#homeOpportunityCount").textContent = `${events.length} unique active opportunities · ${list.length} match current filters`;
     preview.innerHTML = homeList.length ? homeList.map(opportunityCard).join("") : `<div class="loading-card">${db ? (events.length ? "No active opportunities are available right now. Explore the full directory for more." : "No opportunities have been published yet. New discoveries will appear here automatically.") : "Connect Supabase to load the live opportunity feed."}</div>`;
+    bindOpportunityGridActions(preview);
   }
-  if (full) {
+  if (fullVisible) {
     $("#allOpportunityCount").textContent = `${list.length} opportunit${list.length === 1 ? "y" : "ies"} found`;
     $("#allOpportunityHint").textContent = list.length ? "Use the filters above to narrow your search." : "Try removing one or more filters.";
     const shown = list.slice(0,allEventsVisible);
     full.innerHTML = shown.length ? shown.map(opportunityCard).join("") : `<div class="loading-card">${events.length ? "No opportunities match these filters." : "No public opportunities are available yet."}</div>`;
     const pager = $("#eventPagination"); if (pager) pager.hidden = list.length <= allEventsVisible;
+    bindOpportunityGridActions(full);
   }
-  [preview,full].filter(Boolean).forEach(grid => {
-    grid.querySelectorAll("[data-save]").forEach(button => button.addEventListener("click", () => saveEvent(button.dataset.save)));
-    grid.querySelectorAll("[data-view-event]").forEach(button => button.addEventListener("click", () => viewEvent(button.dataset.viewEvent)));
-    grid.querySelectorAll("[data-share-opportunity]").forEach(button => button.addEventListener("click", () => shareOpportunity(button.dataset.shareOpportunity)));
-  });
 }
 function shareOpportunity(eventId) {
   const event = events.find(row => row.id === eventId); if (!event) return;
@@ -4730,7 +4777,7 @@ function handleRoute({ force = false } = {}) {
   if (view === "notifications") { renderNotificationCenter(); void loadSocialNotifications(); }
   if (view === "settings") loadSettingsUI();
   if (view === "career") initCareerWorkspace();
-  if (view === "pitch-arena") window.dispatchEvent(new CustomEvent("hackverse:pitch-arena:route"));
+  if (view === "pitch-arena") void loadPitchArena();
 }
 
 function bindUI() {

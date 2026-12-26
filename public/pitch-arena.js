@@ -738,4 +738,3 @@ supabaseClient.auth.onAuthStateChange((_event, session) => {
     void onPitchArenaRoute();
   }
 });
-if (location.pathname.replace(/\/+$/, '') === '/pitch-arena') void onPitchArenaRoute();

@@ -21,7 +21,9 @@ test('AI Pitch Arena is registered as an authenticated HackVerse route', () => {
   assert.match(app, /hackverse:pitch-arena:route/);
   assert.match(html, /data-route="pitch-arena"/);
   assert.match(html, /data-view="pitch-arena"/);
-  assert.match(html, /src="pitch-arena\.js"/);
+  assert.doesNotMatch(html, /src="pitch-arena\.js"/);
+  assert.match(app, /import\("\.\/pitch-arena\.js"\)/);
+  assert.match(app, /data-pitch-arena-styles/);
 });
 
 test('interview UI includes voice, local camera preview, controls and printable report', () => {

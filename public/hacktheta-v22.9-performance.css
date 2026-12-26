@@ -1,0 +1,47 @@
+/* HackTheta v22.9 — performance-first responsive refinements. */
+
+/* Use a stable rendering boundary for the long, independently routed workspace pages. */
+[data-view] { min-width: 0; }
+
+/* Small touch devices have less GPU headroom. Keep interaction feedback, remove decorative motion. */
+@media (max-width: 820px), (hover: none) and (pointer: coarse) {
+  .career-art-orbit, .career-art-paper, .career-art-bubble, .career-art-star,
+  .career-empty-orbit, .career-sprint-visual span, .career-sprint-visual i,
+  .career-sprint-visual b, .career-copilot-orb,
+  .chat-welcome-art, .chat-welcome-art i, .chat-welcome-art b,
+  .tour-illustration span, .tour-illustration i, .tour-illustration b,
+  .team-match-orbit {
+    animation: none !important;
+  }
+  .career-art-paper, .chat-welcome-art { transform: none !important; }
+  .kyzept-bg-primary { opacity: .012 !important; }
+  .kyzept-bg-side { display: none !important; }
+}
+
+/* Keep tap response immediate without asking the browser to wait for double-tap zoom heuristics. */
+button, a, [role="button"] { touch-action: manipulation; }
+
+/* Make long content areas cheaper to paint without changing their layout or scrolling model. */
+#eventGrid, #eventGridAll, #peopleGrid, #builderFeed, #socialFeed,
+#techNewsGrid, #savedEventsGrid {
+  contain: layout style;
+}
+
+/* Avoid costly shadows on hover-only decoration for touch screens; retain focus rings. */
+@media (hover: none) and (pointer: coarse) {
+  .event-card:hover, .person-card:hover, .feature-card:hover,
+  .builder-post-card:hover, .social-post-card:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), body.reduce-motion {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

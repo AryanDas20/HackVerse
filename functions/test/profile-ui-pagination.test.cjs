@@ -41,5 +41,6 @@ test('Career Match is a first-class member route with the career workspace and A
   }
   assert.match(app, /function careerAnalyse\(/);
   assert.match(app, /api\/agent37\/chat/);
-  assert.match(html, /career-match-v21\.css/);
+  const bundledStyles = fs.readFileSync(path.join(__dirname, '../../public/hacktheta-v22.9.css'), 'utf8');
+  assert.match(bundledStyles, /===== career-match-v21\.css =====/);
 });
