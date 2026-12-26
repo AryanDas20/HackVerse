@@ -1,0 +1,182 @@
+/* HackTheta v22.7 — Kyzept.ai logo integration and quiet background typography.
+   Decorative elements are fixed behind the app, do not receive pointer events,
+   and do not participate in document flow. */
+
+body {
+  isolation: isolate;
+}
+
+.kyzept-bg-text {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: paint;
+}
+
+.kyzept-bg-text span {
+  position: absolute;
+  display: block;
+  color: var(--text);
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.kyzept-bg-primary {
+  top: 29%;
+  right: -5.5vw;
+  font-size: clamp(86px, 15.5vw, 218px);
+  letter-spacing: .13em;
+  opacity: .027;
+  transform: rotate(-13deg);
+}
+
+.kyzept-bg-mantra {
+  font-size: 10px;
+  letter-spacing: .34em;
+  opacity: .075;
+}
+
+.kyzept-bg-mantra-top {
+  top: 17%;
+  left: 5.5%;
+}
+
+.kyzept-bg-mantra-bottom {
+  right: 5.5%;
+  bottom: 13%;
+  font-size: 9px;
+  letter-spacing: .25em;
+}
+
+.kyzept-bg-side {
+  left: 2.1%;
+  top: 53%;
+  font-size: 8px;
+  letter-spacing: .3em;
+  opacity: .05;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: 0;
+}
+
+.brand-logo {
+  display: block;
+  width: 104px;
+  height: 72px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.brand-logo-light {
+  display: none;
+}
+
+body.light .brand-logo-dark {
+  display: none;
+}
+
+body.light .brand-logo-light {
+  display: block;
+}
+
+.topbar .brand-logo {
+  width: 104px;
+  height: 72px;
+}
+
+.footer-top .brand-logo {
+  width: 116px;
+  height: 80px;
+}
+
+.modal-brand {
+  display: flex;
+  align-items: center;
+  min-height: 66px;
+  margin-bottom: 16px;
+}
+
+.modal-brand .brand-logo {
+  width: 126px;
+  height: 88px;
+}
+
+.hv-boot-brand {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(260px, 72vw);
+  margin: 0 0 3px;
+}
+
+.hv-boot-brand .brand-logo {
+  width: 100%;
+  height: auto;
+  max-height: 182px;
+  object-fit: contain;
+}
+
+@media (max-width: 900px) {
+  .kyzept-bg-primary {
+    right: -13vw;
+    opacity: .022;
+  }
+  .kyzept-bg-mantra {
+    letter-spacing: .22em;
+  }
+  .topbar .brand-logo {
+    width: 94px;
+    height: 65px;
+  }
+}
+
+@media (max-width: 600px) {
+  .kyzept-bg-mantra-top {
+    top: 13%;
+    left: 6%;
+    font-size: 8px;
+  }
+  .kyzept-bg-mantra-bottom,
+  .kyzept-bg-side {
+    display: none;
+  }
+  .kyzept-bg-primary {
+    top: 34%;
+    right: -30vw;
+    font-size: 24vw;
+    opacity: .018;
+  }
+  .topbar .brand-logo {
+    width: 78px;
+    height: 54px;
+  }
+  .footer-top .brand-logo {
+    width: 102px;
+    height: 70px;
+  }
+  .modal-brand .brand-logo {
+    width: 112px;
+    height: 78px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kyzept-bg-text {
+    transform: none;
+  }
+}
