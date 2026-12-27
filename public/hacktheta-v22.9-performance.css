@@ -45,3 +45,15 @@ button, a, [role="button"] { touch-action: manipulation; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep off-screen opportunity cards out of the rendering pipeline. */
+.event-grid .event-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 360px;
+}
+
+/* Avoid layout/paint work for off-screen sections without changing scroll behavior. */
+[data-view] section,
+[data-view] .workspace-panel {
+  min-width: 0;
+}

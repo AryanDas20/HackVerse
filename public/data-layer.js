@@ -162,8 +162,9 @@ async function fetchRows(collectionRef, constraints = []) {
   }
   const orderConstraints = constraints.filter(item => item.type === "orderBy");
   for (const constraint of orderConstraints) {
-    const field = safeField(constraint.field);
-    if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
+    const field = constraint.field === "__createdAt" ? "__createdAt" : safeField(constraint.field);
+    if (field === "__createdAt") request = request.order("created_at", { ascending: constraint.direction !== "desc", nullsFirst: false });
+    else if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
   }
   // Match the adapter's stable document-ID fallback order so a server-side
   // limit does not pick an arbitrary subset when a query has no orderBy.
@@ -185,14 +186,15 @@ async function fetchRows(collectionRef, constraints = []) {
     const cursor = after.value;
     const cursorId = String(cursor?.id || cursor?.doc_id || "");
     const sort = orderConstraints[0];
-    const sortField = sort && safeField(sort.field);
+    const sortField = sort && (sort.field === "__createdAt" ? "__createdAt" : safeField(sort.field));
     const cursorData = typeof cursor?.data === "function" ? cursor.data() : (cursor?.data || cursor || {});
-    const cursorValue = sortField ? getField(cursorData, sortField) : null;
+    const cursorValue = sortField === "__createdAt" ? cursor?.__cursorCreatedAt : (sortField ? getField(cursorData, sortField) : null);
     if (sortField && cursorValue != null && cursorId) {
       const operator = sort.direction === "desc" ? "lt" : "gt";
       const quoted = JSON.stringify(String(cursorValue));
+      const cursorColumn = sortField === "__createdAt" ? "created_at" : `data->>${sortField}`;
       // Same ordering as applyQuery: selected field first, stable doc ID second.
-      request = request.or(`data->>${sortField}.${operator}.${quoted},and(data->>${sortField}.eq.${quoted},doc_id.gt.${cursorId})`);
+      request = request.or(`${cursorColumn}.${operator}.${quoted},and(${cursorColumn}.eq.${quoted},doc_id.gt.${cursorId})`);
     } else if (cursorId) {
       request = request.gt("doc_id", cursorId);
     }
@@ -218,7 +220,8 @@ function applyQuery(rows, constraints) {
   if (sorts.length) {
     result.sort((a,b) => {
       for (const s of sorts) {
-        const av = comparable(getField(a.data, s.field)), bv = comparable(getField(b.data, s.field));
+        const av = comparable(s.field === "__createdAt" ? a.created_at : getField(a.data, s.field));
+        const bv = comparable(s.field === "__createdAt" ? b.created_at : getField(b.data, s.field));
         if (av < bv) return s.direction === "desc" ? 1 : -1;
         if (av > bv) return s.direction === "desc" ? -1 : 1;
       }
@@ -247,7 +250,9 @@ function makeSnapshot(rows) {
     id: row.doc_id,
     ref: { __kind: "doc", path: row.path, id: row.doc_id },
     exists: () => true,
-    data: () => clone(row.data)
+    data: () => clone(row.data),
+    // Internal cursor metadata; it is deliberately not included in data().
+    __cursorCreatedAt: row.created_at || null
   }));
   return { docs, empty: docs.length === 0, size: docs.length, forEach: fn => docs.forEach(fn) };
 }

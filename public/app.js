@@ -56,6 +56,8 @@ let pendingAudioObjectUrl = "", pendingAudioObjectFile = null;
 let socialFeedType = "explore", socialFeedCursor = null, socialFeedLoading = false, publicProfilePageData = null, publicProfileTab = "posts", publicProfileTabCursor = null, publicProfileTabLoading = false;
 let voterModalPostId = null, voterModalType = "upvote", voterModalRows = [], voterModalOffset = 0, voterModalHasMore = false, voterModalLoading = false, voterModalHiddenCount = 0, voterModalError = "", voterModalReturnFocus = null, voterModalRequestId = 0;
 let lastChatAttachmentHydratedAt = 0, lastOpportunityRefreshAt = 0, eventsLoadInProgress = false;
+let opportunityCursor = null, opportunityHasMore = true, opportunityPageLoading = false, opportunityPreservedPrefix = [];
+const OPPORTUNITY_PAGE_SIZE = 80, OPPORTUNITY_BATCH_SIZE = 24;
 let dialogResolver = null;
 
 const esc = (value = "") => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -262,48 +264,33 @@ function shareFilename(item) {
   const slug = String(item.title || item.type || "update").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 42) || "update";
   return `hackverse-${slug}.png`;
 }
-async function copyTextToClipboard(value) {
-  const text = String(value || "");
-  if (!text) throw new Error("There is nothing to copy.");
-  if (navigator.clipboard?.writeText) {
-    try { await navigator.clipboard.writeText(text); return; }
-    catch (error) { console.warn("Modern clipboard access failed; trying the browser fallback.", error); }
-  }
-  const field = document.createElement("textarea");
-  field.value = text;
-  field.setAttribute("readonly", "");
-  field.style.position = "fixed";
-  field.style.opacity = "0";
-  field.style.pointerEvents = "none";
-  document.body.append(field);
-  field.select();
-  field.setSelectionRange(0, field.value.length);
-  const copied = document.execCommand("copy");
-  field.remove();
-  if (!copied) throw new Error("Your browser blocked clipboard access.");
-}
 async function shareExternally(item) {
   const url = validUrl(item.url) || `${location.origin}/`;
   const normalized = { ...item, url };
-  const message = shareTextForItem(normalized);
-  // Keep the native share call directly inside the click path so mobile browsers
-  // retain the user activation needed to open the device share sheet.
+  const payload = {
+    title: normalized.title || "HackTheta",
+    text: shareTextForItem(normalized),
+    url
+  };
+  // Invoke the platform share sheet before awaiting any image generation so mobile browsers
+  // retain the user's click activation and can offer their installed apps and contacts.
   if (navigator.share) {
-    try {
-      await navigator.share({ title: normalized.title || "HackTheta", text: message, url });
-      toast("Share sheet opened.");
-      return;
-    } catch (error) {
-      if (error?.name === "AbortError") return;
-      console.warn("Native sharing is unavailable; copying the complete share message instead.", error);
-    }
+    try { await navigator.share(payload); toast("Share sheet opened."); return; }
+    catch (error) { if (error?.name === "AbortError") return; }
   }
   try {
-    await copyTextToClipboard(message);
-    toast("Full message and links copied. Paste them into any app.");
+    const blob = await makeShareCardBlob(normalized);
+    downloadShareCard(blob, shareFilename(normalized));
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Branded PNG downloaded and link copied.");
+    } catch {
+      toast("Branded PNG downloaded. Copy the link from the share menu to send it.");
+    }
   } catch (error) {
-    console.warn("Could not copy the share message", error);
-    toast("Sharing is unavailable in this browser. Try the WhatsApp option or enable clipboard access.");
+    console.warn("Could not create share image", error);
+    try { await navigator.clipboard.writeText(url); toast("Link copied."); }
+    catch { toast("Could not share this item from this browser."); }
   }
 }
 async function sendSharedItemToConversation(item, conversationId, forwarded = false) {
@@ -312,12 +299,11 @@ async function sendSharedItemToConversation(item, conversationId, forwarded = fa
   const description = String(item.description || "").slice(0, 600);
   const details = Array.isArray(item.details) ? item.details.slice(0, 6).map(row => ({ label: String(row?.label || "").slice(0, 40), value: String(row?.value || "").slice(0, 100) })).filter(row => row.label && row.value) : [];
   const url = validUrl(item.url) || `${location.origin}/`;
-  const officialUrl = validUrl(item.officialUrl);
-  const text = `${forwarded ? "Forwarded" : "Shared"} ${item.type || "update"}:\n${shareTextForItem({ ...item, title, description, details, url, officialUrl })}`.slice(0, 2400);
+  const text = `${forwarded ? "Forwarded" : "Shared"} ${item.type || "update"}:\n${shareTextForItem({ ...item, title, description, details, url })}`.slice(0, 2000);
   await addDoc(collection(db, "conversations", conversationId, "messages"), {
     authorUid: currentUser.uid,
     authorName: publicProfile?.displayName || currentUser.displayName || "Member",
-    text, kind: "share", forwarded: Boolean(forwarded), sharedItem: { type: item.type || "update", title, description, details, url, officialUrl, sourceId: String(item.sourceId || "").slice(0, 120) },
+    text, kind: "share", forwarded: Boolean(forwarded), sharedItem: { type: item.type || "update", title, description, details, url, sourceId: String(item.sourceId || "").slice(0, 120) },
     createdAt: serverTimestamp()
   });
   await updateDoc(doc(db, "conversations", conversationId), {
@@ -330,17 +316,6 @@ function shareTextForItem(item) {
   const description = String(item.description || "See this update on HackTheta.");
   const details = Array.isArray(item.details) ? item.details.slice(0, 6).map(row => `${String(row?.label || "")}: ${String(row?.value || "")}`).filter(line => !line.startsWith(": ")) : [];
   const url = validUrl(item.url) || `${location.origin}/`;
-  if (item.type === "opportunity") {
-    const officialUrl = validUrl(item.officialUrl);
-    return [
-      `🚀 ${title}`,
-      "Discover this opportunity on HackTheta.",
-      description,
-      ...details,
-      `HackTheta details: ${url}`,
-      officialUrl ? `Official organiser / registration link: ${officialUrl}` : ""
-    ].filter(Boolean).join("\n").slice(0, 2000);
-  }
   return [title, description, ...details, url].filter(Boolean).join("\n").slice(0, 1800);
 }
 function closeShareContactPicker() {
@@ -447,20 +422,17 @@ function openShareMenu(item) {
   const modal = document.createElement("div");
   modal.id = "shareActionPicker";
   modal.className = "modal-backdrop share-picker-backdrop";
-  const officialUrl = validUrl(item.officialUrl);
-  const shareTitle = item.type === "opportunity" ? "Share this opportunity" : "Share this update";
   modal.innerHTML = `<section class="modal share-picker-modal share-action-modal" role="dialog" aria-modal="true" aria-labelledby="shareActionTitle">
     <button class="modal-close" type="button" data-share-action-close aria-label="Close">×</button>
-    <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">${shareTitle}</h2>
-    <p class="muted">Send the name, details and HackTheta page link through WhatsApp, other apps, or your HackTheta chats.</p>
-    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> ${esc(item.websiteName || "HACKTHETA")} <small>OPPORTUNITY CARD</small></div><div class="share-card-source">Official listing: ${esc(item.sourceName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<div class="share-card-links"><span><b>HACKTHETA DETAILS</b><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></span>${officialUrl?`<span><b>OFFICIAL REGISTRATION</b><a href="${esc(officialUrl)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a></span>`:""}</div><footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
+    <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">Share this update</h2>
+    <p class="muted">Choose a contact in WhatsApp, your device share sheet, or a HackTheta conversation.</p>
+    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> HACKTHETA <small>OPPORTUNITY CARD</small></div><div class="share-card-source">${esc(item.sourceName || item.websiteName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
     ${Array.isArray(item.details) && item.details.length ? `<div class="share-opportunity-preview">${item.details.slice(0,4).map(row => `<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>` : ""}
     <div class="share-action-list">
-      <a class="share-action-option" href="${esc(whatsappUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>Send the full message and links</small></span><span class="share-action-arrow">→</span></a>
-      <button class="share-action-option" type="button" data-share-native><span class="share-action-icon">⇧</span><span><b>More apps and contacts</b><small>Open your device share menu, or copy if unavailable</small></span><span class="share-action-arrow">→</span></button>
+      <a class="share-action-option" href="${esc(whatsappUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>Choose a contact in WhatsApp</small></span><span class="share-action-arrow">→</span></a>
+      <button class="share-action-option" type="button" data-share-native><span class="share-action-icon">⇧</span><span><b>More apps and contacts</b><small>Open your device share sheet</small></span><span class="share-action-arrow">→</span></button>
       <button class="share-action-option" type="button" data-share-chat><span class="share-action-icon">✉</span><span><b>HackTheta chat</b><small>Send directly to a person or group</small></span><span class="share-action-arrow">→</span></button>
-      <button class="share-action-option" type="button" data-share-copy><span class="share-action-icon">⧉</span><span><b>Copy message and links</b><small>Copy the event name, HackTheta page and official link</small></span><span class="share-action-arrow">→</span></button>
-      ${item.type === "opportunity" ? `<button class="share-action-option" type="button" data-share-image><span class="share-action-icon">▧</span><span><b>Download branded share card</b><small>Save a PNG image to attach anywhere</small></span><span class="share-action-arrow">→</span></button>` : ""}
+      <button class="share-action-option" type="button" data-share-copy><span class="share-action-icon">⧉</span><span><b>Copy link</b><small>Copy a shareable link</small></span><span class="share-action-arrow">→</span></button>
     </div>
   </section>`;
   document.body.append(modal);
@@ -471,22 +443,8 @@ function openShareMenu(item) {
   modal.querySelector("[data-share-native]").addEventListener("click", () => { close(); void shareExternally(item); });
   modal.querySelector("[data-share-chat]").addEventListener("click", () => { close(); void forwardSharedItem(item); });
   modal.querySelector("[data-share-copy]").addEventListener("click", async () => {
-    try { await copyTextToClipboard(shareTextForItem({ ...item, url, officialUrl })); toast("Full message and links copied."); close(); }
-    catch (error) { toast(error.message || "Clipboard access was blocked by your browser."); }
-  });
-  modal.querySelector("[data-share-image]")?.addEventListener("click", async () => {
-    const button = modal.querySelector("[data-share-image]");
-    button.disabled = true;
-    try {
-      const blob = await makeShareCardBlob({ ...item, url });
-      downloadShareCard(blob, shareFilename(item));
-      toast("Branded opportunity card downloaded.");
-      close();
-    } catch (error) {
-      console.warn("Could not create the share image", error);
-      toast("The share image could not be created in this browser.");
-      button.disabled = false;
-    }
+    try { await navigator.clipboard.writeText(url); toast("Link copied."); close(); }
+    catch { toast("Clipboard access was blocked by your browser."); }
   });
 }
 // In-memory copy of every post currently on screen. Votes, comments and edits patch this copy and
@@ -1480,38 +1438,106 @@ function deduplicateVisibleOpportunities(records) {
   return unique;
 }
 
-const OPPORTUNITY_CACHE_KEY = "hackverse-opportunities-cache-v1";
-const OPPORTUNITY_CACHE_TTL = 30 * 60 * 1000;
+const OPPORTUNITY_CACHE_KEY = "hackverse-opportunities-cache-v2";
+const OPPORTUNITY_CACHE_TTL = 10 * 60 * 1000;
 function readOpportunityCache() {
   try {
     const cached = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null");
     if (!cached || !Array.isArray(cached.records) || !Number.isFinite(cached.savedAt)) return null;
     if (Date.now() - cached.savedAt >= OPPORTUNITY_CACHE_TTL) return null;
-    return cached.records;
+    return cached.records.slice(0, OPPORTUNITY_PAGE_SIZE);
   } catch { return null; }
 }
 function writeOpportunityCache(records) {
-  try { localStorage.setItem(OPPORTUNITY_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), records })); }
-  catch (error) { console.warn("Opportunity cache could not be saved; live directory remains available.", error); }
+  try {
+    // Cache only the first page. A later cursor belongs to a live query and
+    // must never be reused after a reload or after the database has changed.
+    localStorage.setItem(OPPORTUNITY_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), records: records.slice(0, OPPORTUNITY_PAGE_SIZE) }));
+  } catch (error) { console.warn("Opportunity cache could not be saved; live directory remains available.", error); }
 }
-function displayOpportunityRecords(records) {
-  const now = Date.now();
-  const loaded = records.filter(e => {
-    if (e.status === "expired") return false;
-    const deadline = tsMillis(e.registrationDeadline);
-    const courseEnd = tsMillis(e.endAt);
-    if (deadline && deadline < now) return false;
-    if (["course", "bootcamp", "certification"].includes(eventCategoryValue(e)) && courseEnd && courseEnd < now) return false;
-    return true;
-  });
-  events = deduplicateVisibleOpportunities(loaded);
-  events.sort((a,b) => tsMillis(b.updatedAt || b.ingestedAt || b.createdAt) - tsMillis(a.updatedAt || a.ingestedAt || a.createdAt));
-  allEventsVisible = 24; populateEventFilterOptions(); renderEvents(); renderSaved();
+function isActiveOpportunity(event, now = Date.now()) {
+  const status = String(event.status || "").trim().toLowerCase();
+  if (["expired", "completed", "cancelled", "canceled", "closed", "ended", "archived"].includes(status)) return false;
+  const deadline = tsMillis(event.registrationDeadline);
+  const eventEnd = tsMillis(event.endAt);
+  if (deadline && deadline < now) return false;
+  if (eventEnd && eventEnd < now) return false;
+  return true;
+}
+function sortOpportunityFeed(records) {
+  // firstSeenAt never changes during routine source refreshes. That keeps the
+  // sequence stable even when an aggregator rechecks an older opportunity.
+  return records.sort((a, b) => tsMillis(b.firstSeenAt || b.ingestedAt || b.createdAt)
+    - tsMillis(a.firstSeenAt || a.ingestedAt || a.createdAt)
+    || String(a.id || "").localeCompare(String(b.id || "")));
+}
+function displayOpportunityRecords(records, { append = false, render = true } = {}) {
+  const loaded = records.filter(event => isActiveOpportunity(event));
+  events = deduplicateVisibleOpportunities(append ? [...events, ...loaded] : loaded);
+  sortOpportunityFeed(events);
+  if (!append) { allEventsVisible = OPPORTUNITY_BATCH_SIZE; opportunityPreservedPrefix = []; }
+  populateEventFilterOptions();
+  if (render) { renderEvents(); renderSaved(); }
+}
+function setOpportunityLoadButton(loading) {
+  const button = $("#loadMoreEvents");
+  if (!button) return;
+  button.disabled = Boolean(loading);
+  button.setAttribute("aria-busy", String(Boolean(loading)));
+  button.textContent = loading ? "Loading more opportunities…" : "Show more opportunities";
+}
+function updateOpportunityPager(list = filteredEvents()) {
+  const pager = $("#eventPagination");
+  const button = $("#loadMoreEvents");
+  if (!pager || !button) return;
+  const canRevealLoaded = list.length > allEventsVisible;
+  const canFetchNext = opportunityHasMore;
+  const isLoading = eventsLoadInProgress || opportunityPageLoading;
+  pager.hidden = !(canRevealLoaded || canFetchNext || isLoading);
+  button.disabled = isLoading;
+  if (isLoading) {
+    button.setAttribute("aria-busy", "true");
+    button.textContent = eventsLoadInProgress ? "Refreshing opportunities…" : "Loading more opportunities…";
+  } else {
+    button.removeAttribute("aria-busy");
+    button.textContent = "Show more opportunities";
+  }
+  button.hidden = !canRevealLoaded && !canFetchNext && !isLoading;
+}
+async function fetchNextOpportunityPage() {
+  if (opportunityPageLoading || !opportunityHasMore) return 0;
+  opportunityPageLoading = true;
+  setOpportunityLoadButton(true);
+  try {
+    const constraints = [
+      where("visibility", "==", "public"),
+      orderBy("__createdAt", "desc")
+    ];
+    if (opportunityCursor) constraints.push(startAfter(opportunityCursor));
+    constraints.push(limit(OPPORTUNITY_PAGE_SIZE));
+    const snapshot = await getDocs(query(collection(db, "hackathons"), ...constraints));
+    const docs = snapshot.docs || [];
+    opportunityCursor = docs.at(-1) || opportunityCursor;
+    opportunityHasMore = docs.length === OPPORTUNITY_PAGE_SIZE;
+    const records = docs.map(docSnap => {
+      const data = docSnap.data();
+      return { id: docSnap.id, ...data, firstSeenAt: docSnap.__cursorCreatedAt || data.firstSeenAt || data.ingestedAt || data.createdAt };
+    });
+    if (records.length) displayOpportunityRecords(records, { append: true, render: false });
+    if (!docs.length) opportunityHasMore = false;
+    return records.length;
+  } finally {
+    opportunityPageLoading = false;
+    setOpportunityLoadButton(false);
+  }
 }
 async function loadEvents({ forceRefresh = false } = {}) {
   if (eventsLoadInProgress) return;
   const grid = $("#eventGrid");
-  if (!currentUser) { events = []; updateEventAccessUI(); renderEvents(); renderSaved(); return; }
+  if (!currentUser) {
+    events = []; opportunityCursor = null; opportunityHasMore = false;
+    updateEventAccessUI(); renderEvents(); renderSaved(); return;
+  }
   if (!db) {
     if (grid) grid.innerHTML = '<div class="loading-card">Connect Supabase to load real opportunities. No sample events are bundled with this website.</div>';
     $("#eventGridAll").innerHTML = '<div class="loading-card">Connect Supabase to load the live opportunity directory.</div>';
@@ -1521,61 +1547,88 @@ async function loadEvents({ forceRefresh = false } = {}) {
   let renderedCache = false;
   if (!forceRefresh) {
     const cached = readOpportunityCache();
-    // Render cached data immediately while the first live page refreshes.
     if (cached) { displayOpportunityRecords(cached); renderedCache = true; }
+  } else {
+    allEventsVisible = OPPORTUNITY_BATCH_SIZE;
   }
-  if (!renderedCache) grid.innerHTML = '<div class="loading-card">Loading opportunities…</div>';
+  if (!renderedCache && grid) grid.innerHTML = '<div class="loading-card">Loading opportunities…</div>';
   eventsLoadInProgress = true;
+  setOpportunityLoadButton(true);
+  const pagerButton = $("#loadMoreEvents");
+  if (pagerButton) pagerButton.textContent = "Refreshing opportunities…";
+  opportunityCursor = null;
+  opportunityHasMore = true;
+  opportunityPreservedPrefix = [];
   try {
-    // Load every public page, rather than silently stopping after 1,500 records.
-    // The Supabase data adapter pages by stable document ID; repeated-cursor
-    // protection prevents an adapter/provider regression from creating an infinite loop.
-    const loadedDocs = [];
-    const seenCursorIds = new Set();
-    const pageSize = 500;
-    const maxPages = 1000; // safety ceiling: 500,000 records, with a visible warning if reached
-    let cursor = null;
-    let pagesLoaded = 0;
-    let records = [];
-    while (pagesLoaded < maxPages) {
-      const target = cursor
-        ? query(collection(db, "hackathons"), where("visibility", "==", "public"), startAfter(cursor), limit(pageSize))
-        : query(collection(db, "hackathons"), where("visibility", "==", "public"), limit(pageSize));
-      const snapshot = await getDocs(target);
-      pagesLoaded++;
-      if (!snapshot.docs.length) break;
-      const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-      if (cursor && lastDoc.id === cursor.id) {
-        console.error("Opportunity pagination stopped because the database returned the same cursor twice.");
-        break;
-      }
-      loadedDocs.push(...snapshot.docs);
-      records = loadedDocs.map(d => ({ id: d.id, ...d.data() }));
-      displayOpportunityRecords(records);
-      if (snapshot.docs.length < pageSize) break;
-      if (seenCursorIds.has(lastDoc.id)) {
-        console.error("Opportunity pagination stopped because a document cursor repeated.");
-        break;
-      }
-      seenCursorIds.add(lastDoc.id);
-      cursor = lastDoc;
-    }
-    if (pagesLoaded >= maxPages && loadedDocs.length === maxPages * pageSize) {
-      const hint = $("#allOpportunityHint");
-      if (hint) hint.textContent = `Loaded ${loadedDocs.length.toLocaleString()} public listings. The safety ceiling was reached; additional pages may remain.`;
-    }
+    // The first page and every subsequent page share one deterministic order
+    // (firstSeenAt DESC, document ID ASC) so refreshes never reshuffle the feed.
+    const pageSize = OPPORTUNITY_PAGE_SIZE;
+    const snapshot = await getDocs(query(
+      collection(db, "hackathons"),
+      where("visibility", "==", "public"),
+      orderBy("__createdAt", "desc"),
+      limit(pageSize)
+    ));
+    const docs = snapshot.docs || [];
+    opportunityCursor = docs.at(-1) || null;
+    opportunityHasMore = docs.length === pageSize;
+    const records = docs.map(d => {
+      const data = d.data();
+      return { id: d.id, ...data, firstSeenAt: d.__cursorCreatedAt || data.firstSeenAt || data.ingestedAt || data.createdAt };
+    });
+    displayOpportunityRecords(records);
     writeOpportunityCache(records);
+    const hint = $("#allOpportunityHint");
+    if (hint) hint.textContent = opportunityHasMore
+      ? `Showing the newest ${records.length} active listings first. Show more to continue through the directory.`
+      : `Showing all ${events.length} active listings currently available.`;
   } catch (error) {
     console.error("Opportunity feed read failed", error);
     const stale = (() => { try { const cached = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null"); return Array.isArray(cached?.records) ? cached.records : null; } catch { return null; } })();
-    if (stale?.length) { displayOpportunityRecords(stale); toast("Showing your last loaded opportunities because the live refresh failed."); }
+    if (stale?.length) { displayOpportunityRecords(stale); opportunityHasMore = false; toast("Showing your last cached opportunities because the live refresh failed."); }
     else {
-      grid.innerHTML = '<div class="loading-card">Could not load opportunities. Check your Supabase database rules and connection.</div>';
+      if (grid) grid.innerHTML = '<div class="loading-card">Could not load opportunities. Check your database connection and access rules.</div>';
       $("#eventGridAll").innerHTML = '<div class="loading-card">The opportunity directory could not be loaded.</div>';
+      opportunityHasMore = false;
     }
   } finally {
     eventsLoadInProgress = false;
     lastOpportunityRefreshAt = Date.now();
+    setOpportunityLoadButton(false);
+    updateOpportunityPager();
+  }
+}
+async function showMoreOpportunities() {
+  if (eventsLoadInProgress || opportunityPageLoading) return;
+  const before = allEventsVisible;
+  const target = before + OPPORTUNITY_BATCH_SIZE;
+  opportunityPreservedPrefix = [...($("#eventGridAll")?.querySelectorAll("[data-opportunity-card]") || [])]
+    .slice(0, before).map(card => card.dataset.opportunityCard);
+  const searchHasActiveFilter = Boolean($("#eventSearch")?.value.trim() || $("#eventSkill")?.value.trim());
+  try {
+    // Fetch more than one database page when expiry/deduplication/filtering
+    // leaves fewer than 24 useful results in a page.
+    let attempts = 0;
+    while (filteredEvents().length < target && opportunityHasMore && attempts < 2) {
+      const count = await fetchNextOpportunityPage();
+      attempts += 1;
+      if (!count) break;
+    }
+    const available = filteredEvents().length;
+    allEventsVisible = Math.min(target, available);
+    renderEvents({ append: true, previousVisible: before });
+    renderSaved();
+    if (searchHasActiveFilter && available < target && !opportunityHasMore) {
+      toast(`Showing all ${available} matching active opportunities.`);
+    }
+    if (available <= before && !opportunityHasMore) toast("You've reached the end of the active opportunity list.");
+    writeOpportunityCache(events);
+  } catch (error) {
+    console.error("Could not load the next opportunity page", error);
+    allEventsVisible = before;
+    toast("Could not load more opportunities. Please try again.");
+  } finally {
+    updateOpportunityPager();
   }
 }
 
@@ -1665,9 +1718,18 @@ function filteredEvents() {
   const sort = get("#eventSort");
   if (term) list.sort((a,b) => searchScores.get(b) - searchScores.get(a));
   if (!term && sort === "deadline") list.sort((a,b) => (tsMillis(a.registrationDeadline) || Number.MAX_SAFE_INTEGER) - (tsMillis(b.registrationDeadline) || Number.MAX_SAFE_INTEGER));
-  if (!term && sort === "newest") list.sort((a,b) => tsMillis(b.createdAt || b.updatedAt || b.ingestedAt) - tsMillis(a.createdAt || a.updatedAt || a.ingestedAt));
+  if (!term && sort === "newest") sortOpportunityFeed(list);
   if (!term && sort === "prize") list.sort((a,b) => (Number(b.prizePool) || 0) - (Number(a.prizePool) || 0));
   if (!term && sort === "title") list.sort((a,b) => String(a.title||"").localeCompare(String(b.title||"")));
+  if (opportunityPreservedPrefix.length) {
+    const positions = new Map(opportunityPreservedPrefix.map((id, index) => [String(id), index]));
+    const pinned = list.filter(event => positions.has(String(event.id)))
+      .sort((a, b) => positions.get(String(a.id)) - positions.get(String(b.id)));
+    if (pinned.length) {
+      const pinnedIds = new Set(pinned.map(event => String(event.id)));
+      list = [...pinned, ...list.filter(event => !pinnedIds.has(String(event.id)))];
+    }
+  }
   return list;
 }
 function dateLabel(value) {
@@ -1693,7 +1755,7 @@ function opportunityCard(event, index) {
   const place = event.location || [event.city,event.region,event.country].filter(Boolean).join(", ") || (mode === "Online" ? "Online / remote" : "Location not listed");
   const track = (event.tracks || event.tags || []).slice(0,2).join(" · ");
   const sourceCredit = event.sourceName === "Brabble.ai" ? ' · via <a href="https://brabble.ai/" target="_blank" rel="noopener noreferrer">Brabble.ai</a>' : (event.sourceName && event.organizer ? ` · via ${esc(event.sourceName)}` : "");
-  return `<article class="event-card opportunity-card"><div class="event-banner b${(index%3)+1}"><span class="tag">${esc(cat)}</span><span class="tag">${esc(mode)}</span></div><div class="event-body"><div class="event-source">${esc(organizer)}${sourceCredit}</div><h3>${esc(event.title || "Untitled opportunity")}</h3><p class="event-desc">${esc(event.summary || "Open the original organiser listing for its full details.")}</p><div class="event-facts"><span>◎ ${esc(place)}</span>${track ? `<span>✦ ${esc(track)}</span>` : ""}<span>◷ ${esc(deadlineText)}</span></div><div class="event-bottom"><span class="event-prize">${esc(prize)}</span><div class="event-actions"><button class="save-btn" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save"}</button><button class="save-btn" data-share-opportunity="${esc(event.id)}">↗ Share</button><button class="register-btn" data-view-event="${esc(event.id)}">Read details ↗</button></div></div></div></article>`;
+  return `<article class="event-card opportunity-card" data-opportunity-card="${esc(event.id)}"><div class="event-banner b${(index%3)+1}"><span class="tag">${esc(cat)}</span><span class="tag">${esc(mode)}</span></div><div class="event-body"><div class="event-source">${esc(organizer)}${sourceCredit}</div><h3>${esc(event.title || "Untitled opportunity")}</h3><p class="event-desc">${esc(event.summary || "Open the original organiser listing for its full details.")}</p><div class="event-facts"><span>◎ ${esc(place)}</span>${track ? `<span>✦ ${esc(track)}</span>` : ""}<span>◷ ${esc(deadlineText)}</span></div><div class="event-bottom"><span class="event-prize">${esc(prize)}</span><div class="event-actions"><button class="save-btn" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save"}</button><button class="save-btn" data-share-opportunity="${esc(event.id)}">↗ Share</button><button class="register-btn" data-view-event="${esc(event.id)}">Read details ↗</button></div></div></div></article>`;
 }
 function renderLearningCatalog() {
   const panel = $("#learningCatalog");
@@ -1828,7 +1890,7 @@ function bindOpportunityGridActions(grid) {
     if (share && grid.contains(share)) shareOpportunity(share.dataset.shareOpportunity);
   });
 }
-function renderEvents() {
+function renderEvents({ append = false, previousVisible = 0 } = {}) {
   const list = filteredEvents();
   renderLearningCatalog();
   const preview = $("#eventGrid"); const full = $("#eventGridAll");
@@ -1841,34 +1903,44 @@ function renderEvents() {
       homeList.push(event);
       if (homeList.length === 6) break;
     }
-    $("#homeOpportunityCount").textContent = `${events.length} unique active opportunities · ${list.length} match current filters`;
+    $("#homeOpportunityCount").textContent = `${events.length}${opportunityHasMore ? "+" : ""} active opportunities loaded · ${list.length} match current filters`;
     preview.innerHTML = homeList.length ? homeList.map(opportunityCard).join("") : `<div class="loading-card">${db ? (events.length ? "No active opportunities are available right now. Explore the full directory for more." : "No opportunities have been published yet. New discoveries will appear here automatically.") : "Connect Supabase to load the live opportunity feed."}</div>`;
     bindOpportunityGridActions(preview);
   }
   if (fullVisible) {
-    $("#allOpportunityCount").textContent = `${list.length} opportunit${list.length === 1 ? "y" : "ies"} found`;
-    $("#allOpportunityHint").textContent = list.length ? "Use the filters above to narrow your search." : "Try removing one or more filters.";
-    const shown = list.slice(0,allEventsVisible);
-    full.innerHTML = shown.length ? shown.map(opportunityCard).join("") : `<div class="loading-card">${events.length ? "No opportunities match these filters." : "No public opportunities are available yet."}</div>`;
-    const pager = $("#eventPagination"); if (pager) pager.hidden = list.length <= allEventsVisible;
+    const shown = list.slice(0, allEventsVisible);
+    $("#allOpportunityCount").textContent = opportunityHasMore
+      ? `Showing ${shown.length} · ${list.length}+ active matches loaded`
+      : `${list.length} opportunit${list.length === 1 ? "y" : "ies"} found`;
+    $("#allOpportunityHint").textContent = list.length
+      ? (opportunityHasMore ? "Opportunities are ordered by when they were first discovered. Show more to continue without jumping or repeating cards." : "You're viewing all currently available active opportunities.")
+      : "Try removing one or more filters.";
+    const existingIds = [...full.querySelectorAll("[data-opportunity-card]")].map(card => card.dataset.opportunityCard);
+    const canAppend = append && existingIds.length === previousVisible
+      && existingIds.every((id, index) => id === String(shown[index]?.id || ""));
+    if (canAppend) {
+      const nextCards = shown.slice(previousVisible);
+      if (nextCards.length) full.insertAdjacentHTML("beforeend", nextCards.map((event, index) => opportunityCard(event, previousVisible + index)).join(""));
+    } else {
+      full.innerHTML = shown.length ? shown.map(opportunityCard).join("") : `<div class="loading-card">${events.length ? "No opportunities match these filters." : "No public opportunities are available yet."}</div>`;
+    }
+    updateOpportunityPager(list);
     bindOpportunityGridActions(full);
   }
 }
 function shareOpportunity(eventId) {
   const event = events.find(row => row.id === eventId); if (!event) return;
-  const url = `${location.origin}/opportunity?id=${encodeURIComponent(event.id)}`;
-  const officialUrl = validUrl(event.officialRegistrationUrl || event.officialEventUrl || event.sourceUrl);
+  const url = validUrl(event.officialRegistrationUrl || event.officialEventUrl || event.sourceUrl) || `${location.origin}/opportunities`;
   const place = event.location || [event.city,event.region || event.state,event.country].filter(Boolean).join(", ");
   const prize = event.prize || (Number(event.prizePool) > 0 ? `${event.currency || ""} ${event.prizePool}`.trim() : "");
-  const trackValues = Array.isArray(event.tracks) ? event.tracks : Array.isArray(event.tags) ? event.tags : [event.tracks || event.tags].filter(Boolean);
   const details = [
     ["Organiser", event.organizer || event.sourceName], ["Type", eventCategoryValue(event).replace(/-/g," ")],
     ["Format", eventModeValue(event)], ["Location", place], ["Deadline", event.registrationDeadline ? dateLabel(event.registrationDeadline) : ""],
     ["Starts", event.startAt ? dateLabel(event.startAt) : ""], ["Prize", prize],
-    ["Tracks", trackValues.slice(0,4).join(", ")], ["Eligibility", event.eligibility]
+    ["Tracks", (event.tracks || event.tags || []).slice(0,4).join(", ")], ["Eligibility", event.eligibility]
   ].filter(([,value]) => value && String(value).trim() && String(value) !== "Not specified").slice(0, 6).map(([label,value]) => ({ label, value: String(value).slice(0,100) }));
   const desc = String(event.summary || event.description || "Explore the official opportunity details on HackTheta.").slice(0, 500);
-  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, websiteName: "HackTheta", sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, officialUrl, sourceId: event.id, visibility: "public" });
+  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, sourceId: event.id, visibility: "public" });
 }
 function viewEvent(eventId) {
   if (!requireAccount()) return;
@@ -4952,8 +5024,8 @@ function bindUI() {
   $$(".modal-backdrop").forEach(modal => modal.addEventListener("click", e => { if (e.target === modal) { if (modal.id === "profileModal") closeProfileModal(); else hideModal(modal.id); } }));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMainNav(); closeVotersModal(); } if (e.key === "Escape") ["authModal","memberModal","groupModal","projectModal","eventModal","teamBuilderModal","manageGroupModal"].forEach(hideModal); if (e.key === "Escape") { closeProfileModal(); if(currentRouteName()==="aiwish") navigateToRoute("home"); else { $("#aiPanel").hidden = true; setAiHistoryOpen(false); $("#aiLaunchBtn").setAttribute("aria-expanded", "false"); } } });
   let eventSearchTimer = null;
-  ["#eventSearch","#eventSkill"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("input",()=>{clearTimeout(eventSearchTimer);eventSearchTimer=setTimeout(()=>{allEventsVisible=24;renderEvents();syncDiscoveryCardStates();},140);});});
-  ["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("change",()=>{allEventsVisible=24;renderEvents();syncDiscoveryCardStates();});});
+  ["#eventSearch","#eventSkill"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("input",()=>{clearTimeout(eventSearchTimer);eventSearchTimer=setTimeout(()=>{allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();},140);});});
+  ["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(sel=>{const el=$(sel);if(el)el.addEventListener("change",()=>{allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();});});
   const syncDiscoveryCardStates = () => {
     const source=$("#eventSource")?.value || "all", skill=$("#eventSkill")?.value || "";
     document.querySelectorAll("[data-platform-filter]").forEach(card=>{const active=source!=="all"&&canonicalPlatform(source)===canonicalPlatform(card.dataset.platformFilter);card.classList.toggle("active",active);card.setAttribute("aria-pressed",String(active));});
@@ -4963,17 +5035,17 @@ function bindUI() {
     const select=$("#eventSource"), key=canonicalPlatform(card.dataset.platformFilter), current=select.value;
     if(current!=="all"&&canonicalPlatform(current)===key) select.value="all";
     else { let option=[...select.options].find(o=>o.value!=="all"&&canonicalPlatform(o.value)===key); if(!option){option=document.createElement("option");option.value=card.dataset.platformFilter;option.textContent=card.dataset.platformFilter;select.append(option);} select.value=option.value; }
-    allEventsVisible=24;renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
+    allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
   }));
   document.querySelectorAll("[data-skill-filter]").forEach(card=>card.addEventListener("click",()=>{
     const input=$("#eventSkill"), value=card.dataset.skillFilter;
     input.value=input.value.toLowerCase()===value.toLowerCase()?"":value;
-    allEventsVisible=24;renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
+    allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();$("#eventGridAll")?.scrollIntoView({behavior:"smooth",block:"start"});
   }));
-  $("#clearPlatformFilter")?.addEventListener("click",()=>{if($("#eventSource"))$("#eventSource").value="all";allEventsVisible=24;renderEvents();syncDiscoveryCardStates();});
+  $("#clearPlatformFilter")?.addEventListener("click",()=>{if($("#eventSource"))$("#eventSource").value="all";allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();});
 
-  $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"deadline":"all";});allEventsVisible=24;renderEvents();syncDiscoveryCardStates();};
-  $("#loadMoreEvents").onclick=()=>{allEventsVisible+=24;renderEvents();};
+  $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"newest":"all";});allEventsVisible=24;opportunityPreservedPrefix=[];renderEvents();syncDiscoveryCardStates();};
+  $("#loadMoreEvents").onclick=showMoreOpportunities;
   $("#refreshEventsBtn").onclick = () => requireAccount() && loadEvents({ forceRefresh: true });
   // Refresh cached opportunities only when the user returns to a relevant route
   // and the last successful hydration is old. No background polling or duplicate reads.

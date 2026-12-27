@@ -124,7 +124,7 @@
     <section class="section wrap opportunity-page" id="opportunitiesPage" data-view="opportunities" hidden>
       <div id="opportunitiesContent" hidden>
         <div class="page-intro"><div class="eyebrow">THE OPPORTUNITY DIRECTORY</div><h1>Find your next <span class="gradient-text">big move.</span></h1><p class="muted">Explore hackathons, internships, scholarships, fellowships, bootcamps, courses, competitions, grants and research opportunities. Filter by type, country, format, skills, eligibility and deadline.</p></div>
-        <div class="opportunity-toolbar"><div><strong id="allOpportunityCount">All opportunities</strong><small id="allOpportunityHint">Search across the connected discovery sources.</small></div><button class="btn btn-outline" id="clearEventFilters">Clear all filters</button></div>
+        <div class="opportunity-toolbar"><div><strong id="allOpportunityCount" aria-live="polite">All opportunities</strong><small id="allOpportunityHint" aria-live="polite">Search across the connected discovery sources.</small></div><button class="btn btn-outline" id="clearEventFilters">Clear all filters</button></div>
         <div class="opportunity-filters" id="opportunityFilters">
           <label class="filter-wide">Search<input id="eventSearch" type="search" placeholder="Title, organiser, topic, technology or skill"></label>
           <label>Opportunity type<select id="eventCategory"><option value="all">All types</option><option value="hackathon">Hackathons</option><option value="case-competition">Case competitions</option><option value="coding-event">Coding events</option><option value="bootcamp">Bootcamps</option><option value="course">Online courses</option><option value="certification">Certifications</option><option value="internship">Internships</option><option value="scholarship">Scholarships</option><option value="fellowship">Fellowships</option><option value="grant">Grants & funding</option><option value="research">Research opportunities</option><option value="competition">Other competitions</option><option value="volunteering">Volunteering</option><option value="other">Other / unclassified</option></select></label><label>Platform / source<select id="eventSource"><option value="all">All sources</option></select></label>
@@ -137,7 +137,7 @@
           <label>Level<select id="eventLevel"><option value="all">All levels</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option><option>Open to all</option></select></label>
           <label>Cost<select id="eventCost"><option value="all">Any cost</option><option value="free">Free</option><option value="paid">Paid</option></select></label>
           <label>Deadline<select id="eventDeadline"><option value="all">Any deadline</option><option value="7">Within 7 days</option><option value="30">Within 30 days</option><option value="open">Open / not specified</option></select></label>
-          <label>Sort by<select id="eventSort"><option value="deadline">Nearest deadline</option><option value="newest">Recently added</option><option value="prize">Highest prize</option><option value="title">Title A–Z</option></select></label>
+          <label>Sort by<select id="eventSort"><option value="newest">Recently discovered</option><option value="deadline">Nearest deadline</option><option value="prize">Highest prize</option><option value="title">Title A–Z</option></select></label>
         </div>
         <section class="platform-discovery" aria-labelledby="platformDiscoveryTitle">
           <div class="platform-discovery-head"><div><div class="eyebrow">BROWSE BY PLATFORM</div><h2 id="platformDiscoveryTitle">Popular hackathon platforms.</h2><p class="muted">Choose a platform to filter the directory to its listings. Availability depends on each source's public feed.</p></div><button class="btn btn-outline btn-small" type="button" id="clearPlatformFilter">Show all platforms</button></div>
@@ -171,7 +171,7 @@
         </section>
         <div class="feed-note"><span class="note-icon">ⓘ</span><span>Event cards show information supplied by their source. Missing details are labelled clearly; always confirm eligibility, dates and prizes on the organiser's page.</span></div>
         <div class="event-grid event-grid-full" id="eventGridAll"><div class="loading-card">Loading opportunities…</div></div>
-        <div class="page-pagination" id="eventPagination" hidden><button class="btn btn-outline" id="loadMoreEvents">Load more</button></div>
+        <div class="page-pagination" id="eventPagination" hidden><button class="btn btn-outline" id="loadMoreEvents" type="button" aria-controls="eventGridAll">Show more opportunities</button></div>
       </div>
       <div class="events-access-gate events-access-gate-page" id="opportunitiesSignInGate">
         <div class="gate-icon">⌁</div><div><span class="eyebrow">MEMBER ACCESS</span><h3>The opportunity directory is for members.</h3><p>Sign in to view event descriptions, filters, registration deadlines, eligibility and official organiser links.</p></div><button class="btn btn-primary" type="button" data-open-auth>Sign in to explore →</button>

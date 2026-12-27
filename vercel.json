@@ -7,10 +7,6 @@
   },
   "rewrites": [
     {
-      "source": "/opportunity",
-      "destination": "/api/opportunity-share"
-    },
-    {
       "source": "/api/pitch-arena",
       "destination": "/api/agent37/chat?action=pitch-arena"
     },
