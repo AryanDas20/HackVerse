@@ -262,33 +262,48 @@ function shareFilename(item) {
   const slug = String(item.title || item.type || "update").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 42) || "update";
   return `hackverse-${slug}.png`;
 }
+async function copyTextToClipboard(value) {
+  const text = String(value || "");
+  if (!text) throw new Error("There is nothing to copy.");
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return; }
+    catch (error) { console.warn("Modern clipboard access failed; trying the browser fallback.", error); }
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  field.style.pointerEvents = "none";
+  document.body.append(field);
+  field.select();
+  field.setSelectionRange(0, field.value.length);
+  const copied = document.execCommand("copy");
+  field.remove();
+  if (!copied) throw new Error("Your browser blocked clipboard access.");
+}
 async function shareExternally(item) {
   const url = validUrl(item.url) || `${location.origin}/`;
   const normalized = { ...item, url };
-  const payload = {
-    title: normalized.title || "HackTheta",
-    text: shareTextForItem(normalized),
-    url
-  };
-  // Invoke the platform share sheet before awaiting any image generation so mobile browsers
-  // retain the user's click activation and can offer their installed apps and contacts.
+  const message = shareTextForItem(normalized);
+  // Keep the native share call directly inside the click path so mobile browsers
+  // retain the user activation needed to open the device share sheet.
   if (navigator.share) {
-    try { await navigator.share(payload); toast("Share sheet opened."); return; }
-    catch (error) { if (error?.name === "AbortError") return; }
+    try {
+      await navigator.share({ title: normalized.title || "HackTheta", text: message, url });
+      toast("Share sheet opened.");
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.warn("Native sharing is unavailable; copying the complete share message instead.", error);
+    }
   }
   try {
-    const blob = await makeShareCardBlob(normalized);
-    downloadShareCard(blob, shareFilename(normalized));
-    try {
-      await navigator.clipboard.writeText(url);
-      toast("Branded PNG downloaded and link copied.");
-    } catch {
-      toast("Branded PNG downloaded. Copy the link from the share menu to send it.");
-    }
+    await copyTextToClipboard(message);
+    toast("Full message and links copied. Paste them into any app.");
   } catch (error) {
-    console.warn("Could not create share image", error);
-    try { await navigator.clipboard.writeText(url); toast("Link copied."); }
-    catch { toast("Could not share this item from this browser."); }
+    console.warn("Could not copy the share message", error);
+    toast("Sharing is unavailable in this browser. Try the WhatsApp option or enable clipboard access.");
   }
 }
 async function sendSharedItemToConversation(item, conversationId, forwarded = false) {
@@ -297,11 +312,12 @@ async function sendSharedItemToConversation(item, conversationId, forwarded = fa
   const description = String(item.description || "").slice(0, 600);
   const details = Array.isArray(item.details) ? item.details.slice(0, 6).map(row => ({ label: String(row?.label || "").slice(0, 40), value: String(row?.value || "").slice(0, 100) })).filter(row => row.label && row.value) : [];
   const url = validUrl(item.url) || `${location.origin}/`;
-  const text = `${forwarded ? "Forwarded" : "Shared"} ${item.type || "update"}:\n${shareTextForItem({ ...item, title, description, details, url })}`.slice(0, 2000);
+  const officialUrl = validUrl(item.officialUrl);
+  const text = `${forwarded ? "Forwarded" : "Shared"} ${item.type || "update"}:\n${shareTextForItem({ ...item, title, description, details, url, officialUrl })}`.slice(0, 2400);
   await addDoc(collection(db, "conversations", conversationId, "messages"), {
     authorUid: currentUser.uid,
     authorName: publicProfile?.displayName || currentUser.displayName || "Member",
-    text, kind: "share", forwarded: Boolean(forwarded), sharedItem: { type: item.type || "update", title, description, details, url, sourceId: String(item.sourceId || "").slice(0, 120) },
+    text, kind: "share", forwarded: Boolean(forwarded), sharedItem: { type: item.type || "update", title, description, details, url, officialUrl, sourceId: String(item.sourceId || "").slice(0, 120) },
     createdAt: serverTimestamp()
   });
   await updateDoc(doc(db, "conversations", conversationId), {
@@ -314,6 +330,17 @@ function shareTextForItem(item) {
   const description = String(item.description || "See this update on HackTheta.");
   const details = Array.isArray(item.details) ? item.details.slice(0, 6).map(row => `${String(row?.label || "")}: ${String(row?.value || "")}`).filter(line => !line.startsWith(": ")) : [];
   const url = validUrl(item.url) || `${location.origin}/`;
+  if (item.type === "opportunity") {
+    const officialUrl = validUrl(item.officialUrl);
+    return [
+      `🚀 ${title}`,
+      "Discover this opportunity on HackTheta.",
+      description,
+      ...details,
+      `HackTheta details: ${url}`,
+      officialUrl ? `Official organiser / registration link: ${officialUrl}` : ""
+    ].filter(Boolean).join("\n").slice(0, 2000);
+  }
   return [title, description, ...details, url].filter(Boolean).join("\n").slice(0, 1800);
 }
 function closeShareContactPicker() {
@@ -420,17 +447,20 @@ function openShareMenu(item) {
   const modal = document.createElement("div");
   modal.id = "shareActionPicker";
   modal.className = "modal-backdrop share-picker-backdrop";
+  const officialUrl = validUrl(item.officialUrl);
+  const shareTitle = item.type === "opportunity" ? "Share this opportunity" : "Share this update";
   modal.innerHTML = `<section class="modal share-picker-modal share-action-modal" role="dialog" aria-modal="true" aria-labelledby="shareActionTitle">
     <button class="modal-close" type="button" data-share-action-close aria-label="Close">×</button>
-    <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">Share this update</h2>
-    <p class="muted">Choose a contact in WhatsApp, your device share sheet, or a HackTheta conversation.</p>
-    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> HACKTHETA <small>OPPORTUNITY CARD</small></div><div class="share-card-source">${esc(item.sourceName || item.websiteName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
+    <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">${shareTitle}</h2>
+    <p class="muted">Send the name, details and HackTheta page link through WhatsApp, other apps, or your HackTheta chats.</p>
+    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> ${esc(item.websiteName || "HACKTHETA")} <small>OPPORTUNITY CARD</small></div><div class="share-card-source">Official listing: ${esc(item.sourceName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<div class="share-card-links"><span><b>HACKTHETA DETAILS</b><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></span>${officialUrl?`<span><b>OFFICIAL REGISTRATION</b><a href="${esc(officialUrl)}" target="_blank" rel="noopener noreferrer">${esc(officialUrl)}</a></span>`:""}</div><footer>DISCOVER · CONNECT · BUILD <span>↗</span></footer></article>` : ""}
     ${Array.isArray(item.details) && item.details.length ? `<div class="share-opportunity-preview">${item.details.slice(0,4).map(row => `<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>` : ""}
     <div class="share-action-list">
-      <a class="share-action-option" href="${esc(whatsappUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>Choose a contact in WhatsApp</small></span><span class="share-action-arrow">→</span></a>
-      <button class="share-action-option" type="button" data-share-native><span class="share-action-icon">⇧</span><span><b>More apps and contacts</b><small>Open your device share sheet</small></span><span class="share-action-arrow">→</span></button>
+      <a class="share-action-option" href="${esc(whatsappUrl)}" target="_blank" rel="noopener noreferrer"><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>Send the full message and links</small></span><span class="share-action-arrow">→</span></a>
+      <button class="share-action-option" type="button" data-share-native><span class="share-action-icon">⇧</span><span><b>More apps and contacts</b><small>Open your device share menu, or copy if unavailable</small></span><span class="share-action-arrow">→</span></button>
       <button class="share-action-option" type="button" data-share-chat><span class="share-action-icon">✉</span><span><b>HackTheta chat</b><small>Send directly to a person or group</small></span><span class="share-action-arrow">→</span></button>
-      <button class="share-action-option" type="button" data-share-copy><span class="share-action-icon">⧉</span><span><b>Copy link</b><small>Copy a shareable link</small></span><span class="share-action-arrow">→</span></button>
+      <button class="share-action-option" type="button" data-share-copy><span class="share-action-icon">⧉</span><span><b>Copy message and links</b><small>Copy the event name, HackTheta page and official link</small></span><span class="share-action-arrow">→</span></button>
+      ${item.type === "opportunity" ? `<button class="share-action-option" type="button" data-share-image><span class="share-action-icon">▧</span><span><b>Download branded share card</b><small>Save a PNG image to attach anywhere</small></span><span class="share-action-arrow">→</span></button>` : ""}
     </div>
   </section>`;
   document.body.append(modal);
@@ -441,8 +471,22 @@ function openShareMenu(item) {
   modal.querySelector("[data-share-native]").addEventListener("click", () => { close(); void shareExternally(item); });
   modal.querySelector("[data-share-chat]").addEventListener("click", () => { close(); void forwardSharedItem(item); });
   modal.querySelector("[data-share-copy]").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(url); toast("Link copied."); close(); }
-    catch { toast("Clipboard access was blocked by your browser."); }
+    try { await copyTextToClipboard(shareTextForItem({ ...item, url, officialUrl })); toast("Full message and links copied."); close(); }
+    catch (error) { toast(error.message || "Clipboard access was blocked by your browser."); }
+  });
+  modal.querySelector("[data-share-image]")?.addEventListener("click", async () => {
+    const button = modal.querySelector("[data-share-image]");
+    button.disabled = true;
+    try {
+      const blob = await makeShareCardBlob({ ...item, url });
+      downloadShareCard(blob, shareFilename(item));
+      toast("Branded opportunity card downloaded.");
+      close();
+    } catch (error) {
+      console.warn("Could not create the share image", error);
+      toast("The share image could not be created in this browser.");
+      button.disabled = false;
+    }
   });
 }
 // In-memory copy of every post currently on screen. Votes, comments and edits patch this copy and
@@ -1812,17 +1856,19 @@ function renderEvents() {
 }
 function shareOpportunity(eventId) {
   const event = events.find(row => row.id === eventId); if (!event) return;
-  const url = validUrl(event.officialRegistrationUrl || event.officialEventUrl || event.sourceUrl) || `${location.origin}/opportunities`;
+  const url = `${location.origin}/opportunity?id=${encodeURIComponent(event.id)}`;
+  const officialUrl = validUrl(event.officialRegistrationUrl || event.officialEventUrl || event.sourceUrl);
   const place = event.location || [event.city,event.region || event.state,event.country].filter(Boolean).join(", ");
   const prize = event.prize || (Number(event.prizePool) > 0 ? `${event.currency || ""} ${event.prizePool}`.trim() : "");
+  const trackValues = Array.isArray(event.tracks) ? event.tracks : Array.isArray(event.tags) ? event.tags : [event.tracks || event.tags].filter(Boolean);
   const details = [
     ["Organiser", event.organizer || event.sourceName], ["Type", eventCategoryValue(event).replace(/-/g," ")],
     ["Format", eventModeValue(event)], ["Location", place], ["Deadline", event.registrationDeadline ? dateLabel(event.registrationDeadline) : ""],
     ["Starts", event.startAt ? dateLabel(event.startAt) : ""], ["Prize", prize],
-    ["Tracks", (event.tracks || event.tags || []).slice(0,4).join(", ")], ["Eligibility", event.eligibility]
+    ["Tracks", trackValues.slice(0,4).join(", ")], ["Eligibility", event.eligibility]
   ].filter(([,value]) => value && String(value).trim() && String(value) !== "Not specified").slice(0, 6).map(([label,value]) => ({ label, value: String(value).slice(0,100) }));
   const desc = String(event.summary || event.description || "Explore the official opportunity details on HackTheta.").slice(0, 500);
-  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, sourceId: event.id, visibility: "public" });
+  openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, websiteName: "HackTheta", sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, officialUrl, sourceId: event.id, visibility: "public" });
 }
 function viewEvent(eventId) {
   if (!requireAccount()) return;

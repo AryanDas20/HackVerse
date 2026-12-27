@@ -2621,3 +2621,6 @@ button, a, [role="button"] { touch-action: manipulation; }
     scroll-behavior: auto !important;
   }
 }
+/* HackTheta public opportunity share page and visible share-card links. */
+.share-card-links{display:grid;gap:8px;margin:12px 0;padding:10px 11px;border:1px solid var(--border);border-radius:10px;background:rgba(255,255,255,.035)}.share-card-links span{display:grid;gap:4px;min-width:0}.share-card-links b{font-size:9px;letter-spacing:.08em;color:var(--muted)}.share-card-links a{font-size:10px;line-height:1.5;color:var(--accent);overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}
+
