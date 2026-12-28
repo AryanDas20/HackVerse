@@ -128,8 +128,14 @@ function applyArrayContainsFilter(request, field, value) {
     : request.contains("data", { [field]: [value] });
 }
 
+function isPublicHackathonCollection(collectionRef) {
+  // The public catalogue is the only collection intentionally readable before sign-in.
+  // Supabase RLS still limits anonymous SELECTs to public hackathon documents.
+  return collectionRef?.path === "hackathons";
+}
+
 async function fetchRows(collectionRef, constraints = []) {
-  await requireSession();
+  if (!isPublicHackathonCollection(collectionRef)) await requireSession();
 
   let request = supabaseClient
     .from("documents")
@@ -268,11 +274,11 @@ export async function getDocs(target) {
  * Use for client-side catalogues that must support instant local search/filtering;
  * keep normal feeds on getDocs() so their network and memory use stay bounded.
  */
-export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onProgress } = {}) {
+export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onProgress, onBatch } = {}) {
   const collectionRef = target?.__kind === "query" ? target.collectionRef : target;
   const constraints = target?.__kind === "query" ? target.constraints : [];
   if (!collectionRef?.path) throw new Error("A collection is required to load the full index.");
-  await requireSession();
+  if (!isPublicHackathonCollection(collectionRef)) await requireSession();
 
   const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 500)));
   const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 3)));
@@ -313,6 +319,7 @@ export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onPr
   const first = await buildPage(0, true);
   const rows = [...first.rows];
   const total = Number.isFinite(first.count) ? first.count : null;
+  try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total }); } catch {}
   try { onProgress?.(rows.length, total); } catch {}
 
   if (total !== null) {
@@ -321,6 +328,7 @@ export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onPr
     for (let index = 0; index < offsets.length; index += safeConcurrency) {
       const batch = await Promise.all(offsets.slice(index, index + safeConcurrency).map(offset => buildPage(offset)));
       for (const page of batch) rows.push(...page.rows);
+      try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total }); } catch {}
       try { onProgress?.(rows.length, total); } catch {}
     }
   } else {
@@ -331,6 +339,7 @@ export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onPr
       rows.push(...page.rows);
       lastSize = page.rows.length;
       offset += safePageSize;
+      try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null }); } catch {}
       try { onProgress?.(rows.length, null); } catch {}
     }
   }

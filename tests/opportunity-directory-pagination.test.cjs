@@ -22,14 +22,15 @@ const extract = (source, start, end) => {
 test("opportunity loading fetches the complete public index before enabling filters", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   assert.match(loadEvents, /getAllDocs\(query\(/);
-  assert.match(loadEvents, /where\("visibility", "==", "public"\)/);
+  assert.doesNotMatch(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /pageSize:\s*500/);
-  assert.match(loadEvents, /concurrency:\s*3/);
+  assert.match(loadEvents, /pageSize:\s*100/);
+  assert.match(loadEvents, /concurrency:\s*4/);
+  assert.match(loadEvents, /onBatch:\s*\(batchSnapshot, progress\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
   assert.match(appJs, /const OPPORTUNITY_BATCH_SIZE = 24/);
-  assert.match(appJs, /hacktheta-opportunities-cache-v3-complete/);
+  assert.match(appJs, /hacktheta-opportunities-cache-v4-public/);
   assert.match(appJs, /complete:\s*true/);
   assert.doesNotMatch(loadEvents, /limit\(pageSize\)/);
 });
@@ -42,6 +43,7 @@ test("the data layer reads complete indexes in stable bounded parallel range bat
   assert.match(getAllDocs, /await Promise\.all\(/);
   assert.match(getAllDocs, /\.order\("doc_id", \{ ascending: true \}\)/);
   assert.match(getAllDocs, /onProgress\?\./);
+  assert.match(getAllDocs, /onBatch\?\./);
   assert.match(getAllDocs, /return makeSnapshot\(rows\)/);
 });
 
@@ -163,4 +165,38 @@ test("home opportunity preview and directory are public, with account-only saves
   assert.match(appJs, /opportunity-kyzept-mark/);
   assert.match(appJs, /event-detail-brand/);
   assert.match(appJs, /function saveEvent\(eventId\) \{\n  if \(!requireAccount\(\)\) return;/);
+});
+
+
+test("anonymous opportunity reads are limited to the public hackathons collection", () => {
+  const publicRead = extract(dataLayer, "function isPublicHackathonCollection(", "\nfunction fetchRows(");
+  const fetch = extract(dataLayer, "async function fetchRows(", "\nexport function query(");
+  const fullIndex = extract(dataLayer, "export async function getAllDocs(", "\nexport async function getDoc(");
+  const migration = fs.readFileSync(path.join(__dirname, "../supabase-public-hackathons-read-v23.5.sql"), "utf8");
+  assert.match(publicRead, /collectionRef\?\.path === "hackathons"/);
+  assert.match(fetch, /if \(!isPublicHackathonCollection\(collectionRef\)\) await requireSession\(\)/);
+  assert.match(fullIndex, /if \(!isPublicHackathonCollection\(collectionRef\)\) await requireSession\(\)/);
+  assert.match(migration, /grant select on table public\.documents to anon/i);
+  assert.match(migration, /documents_hackathons_created_public_browse_idx/);
+  assert.match(migration, /for select to anon/i);
+  assert.match(migration, /collection_path = 'hackathons'/);
+  assert.match(migration, /coalesce\(data->>'visibility', 'public'\) = 'public'/);
+  assert.doesNotMatch(migration, /for (insert|update|delete) to anon/i);
+});
+
+test("legacy records without visibility are included but explicitly private records are excluded", () => {
+  const helper = extract(appJs, "function isPublicOpportunity(", "\nfunction isActiveOpportunity");
+  const display = extract(appJs, "function displayOpportunityRecords(", "\nfunction updateOpportunityPager");
+  assert.ok(helper.includes('event?.visibility ?? "public"'));
+  assert.match(helper, /visibility === "public"/);
+  assert.match(display, /isPublicOpportunity\(event\) && isActiveOpportunity\(event\)/);
+});
+
+test("homepage preview renders on the first index batch and the share card cannot shrink out of view", () => {
+  const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
+  const shareCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
+  assert.match(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
+  assert.ok(shareCss.includes(".share-action-modal .share-opportunity-card { flex:0 0 auto;"));
+  assert.match(shareCss, /share-card-brand>img/);
+  assert.match(appJs, /share-card-brand"><img src=\"\/kyzept-ai-logo-white\.png\"/);
 });

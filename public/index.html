@@ -112,14 +112,12 @@
 
     <section class="section wrap" id="discover" data-view="home">
       <div id="homeEventsContent" hidden>
-        <div class="section-heading"><div><div class="eyebrow">OPPORTUNITY RADAR</div><h2>Fresh opportunities, <span class="gradient-text">picked for builders.</span></h2><p class="muted">A preview of newly discovered hackathons, coding events, bootcamps and courses.</p></div><div class="heading-actions"><button class="btn btn-outline" id="refreshEventsBtn">↻ Refresh</button><a class="btn btn-primary" href="/opportunities">Explore all opportunities ↗</a></div></div>
+        <div class="section-heading"><div><div class="eyebrow">OPPORTUNITY RADAR</div><h2>Fresh opportunities, <span class="gradient-text">picked for builders.</span></h2><p class="muted">A preview of newly discovered hackathons, coding events, bootcamps and courses. Browse publicly; sign in only to save your shortlist.</p></div><div class="heading-actions"><button class="btn btn-outline" id="refreshEventsBtn">↻ Refresh</button><a class="btn btn-primary" href="/opportunities">Explore all opportunities ↗</a></div></div>
         <div class="home-opportunity-meta"><span id="homeOpportunityCount">Loading opportunities…</span><span>Updated automatically from connected sources</span></div>
         <div class="event-grid" id="eventGrid"><div class="loading-card">Connect Supabase to load your opportunity feed.</div></div>
         <div class="explore-center"><a class="btn btn-outline" href="/opportunities">Explore all opportunities <span>→</span></a></div>
       </div>
-      <div class="events-access-gate" id="homeEventsSignInGate">
-        <div class="gate-icon">⌁</div><div><span class="eyebrow">MEMBER ACCESS</span><h3>Sign in to explore opportunities.</h3><p>Opportunity listings, descriptions, deadlines and organiser links are available to signed-in HackTheta members.</p></div><button class="btn btn-primary" type="button" data-open-auth>Sign in to continue →</button>
-      </div>
+      <div class="events-access-gate" id="homeEventsSignInGate" hidden aria-hidden="true"></div>
     </section>
 
     <section class="section wrap opportunity-page" id="opportunitiesPage" data-view="opportunities" hidden>
@@ -183,9 +181,7 @@
         <div class="event-grid event-grid-full" id="eventGridAll"><div class="loading-card">Loading opportunities…</div></div>
         <div class="page-pagination" id="eventPagination" hidden><button class="btn btn-outline" id="loadMoreEvents" type="button" aria-controls="eventGridAll">Show more opportunities</button></div>
       </div>
-      <div class="events-access-gate events-access-gate-page" id="opportunitiesSignInGate">
-        <div class="gate-icon">⌁</div><div><span class="eyebrow">MEMBER ACCESS</span><h3>The opportunity directory is for members.</h3><p>Sign in to view event descriptions, filters, registration deadlines, eligibility and official organiser links.</p></div><button class="btn btn-primary" type="button" data-open-auth>Sign in to explore →</button>
-      </div>
+      <div class="events-access-gate events-access-gate-page" id="opportunitiesSignInGate" hidden aria-hidden="true"></div>
     </section>
 
     <section class="section wrap builder-feed-page" id="builderFeedPage" data-view="feed" hidden>

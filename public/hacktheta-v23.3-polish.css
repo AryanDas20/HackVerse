@@ -194,3 +194,11 @@
 .event-detail-actions .btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
 @media(max-width:680px){.opportunity-card .event-banner{min-height:112px}.opportunity-card .event-actions{width:100%}.opportunity-card .event-actions>*{flex:1}.event-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.event-detail-actions{display:grid;grid-template-columns:1fr 1fr}.event-detail-actions>a{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.opportunity-loading-orbit,.opportunity-loading-track i{animation:none!important}.opportunity-card .register-btn,.event-detail-actions .btn{transition:none}}
+
+/* v23.5 — keep the share card fully visible inside the scrollable share sheet. */
+.share-action-modal { overflow-y:auto; overscroll-behavior:contain; align-items:stretch; }
+.share-action-modal > * { flex-shrink:0; }
+.share-action-modal .share-opportunity-card { flex:0 0 auto; width:100%; min-width:0; max-height:none; box-sizing:border-box; }
+.share-card-brand>img { display:block; width:clamp(104px,24%,142px); height:auto; max-height:34px; object-fit:contain; object-position:left center; flex:0 0 auto; }
+.share-card-brand>b { font-size:10px; letter-spacing:.1em; }
+.share-opportunity-card h3,.share-opportunity-card p,.share-card-link-row b { overflow-wrap:anywhere; }

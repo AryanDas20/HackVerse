@@ -496,7 +496,7 @@ function openShareMenu(item) {
     <button class="modal-close" type="button" data-share-action-close aria-label="Close">×</button>
     <div class="eyebrow">SHARE WITH YOUR NETWORK</div><h2 id="shareActionTitle">Share this update</h2>
     <p class="muted">Choose a contact in WhatsApp, your device share sheet, or a HackTheta conversation.</p>
-    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><span>H</span> HACKTHETA <small>OPPORTUNITY CARD</small></div><div class="share-card-source">${esc(item.sourceName || item.websiteName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>KYZEPT.AI · HACKTHETA <span>DISCOVER · CONNECT · BUILD</span></footer><div class="share-card-link-row"><small>Official website</small><b>${esc(item.url || "")}</b><small>HackTheta directory</small><b>${esc(item.hackthetaUrl || `${location.origin}/opportunities`)}</b></div></article>` : ""}
+    ${item.type === "opportunity" ? `<article class="share-opportunity-card"><div class="share-card-brand"><img src="/kyzept-ai-logo-white.png" alt="Kyzept.ai"><b>HACKTHETA</b><small>OPPORTUNITY CARD</small></div><div class="share-card-source">${esc(item.sourceName || item.websiteName || "Source details on listing")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description||"Discover this opportunity on HackTheta.")}</p>${Array.isArray(item.details)&&item.details.length?`<div class="share-card-facts">${item.details.slice(0,4).map(row=>`<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>`:""}<footer>KYZEPT.AI · HACKTHETA <span>DISCOVER · CONNECT · BUILD</span></footer><div class="share-card-link-row"><small>Official website</small><b>${esc(item.url || "")}</b><small>HackTheta directory</small><b>${esc(item.hackthetaUrl || `${location.origin}/opportunities`)}</b></div></article>` : ""}
     ${Array.isArray(item.details) && item.details.length ? `<div class="share-opportunity-preview">${item.details.slice(0,4).map(row => `<span><b>${esc(row.label)}</b>${esc(row.value)}</span>`).join("")}</div>` : ""}
     <div class="share-action-list">
       <button class="share-action-option" type="button" data-share-whatsapp><span class="share-action-icon">↗</span><span><b>WhatsApp</b><small>${item.type === "opportunity" ? "Save the branded card and share it with both links" : "Open WhatsApp with the share text and links"}</small></span><span class="share-action-arrow">→</span></button>
@@ -1528,7 +1528,7 @@ function deduplicateVisibleOpportunities(records) {
   return unique;
 }
 
-const OPPORTUNITY_CACHE_KEY = "hacktheta-opportunities-cache-v3-complete";
+const OPPORTUNITY_CACHE_KEY = "hacktheta-opportunities-cache-v4-public";
 const OPPORTUNITY_CACHE_TTL = 10 * 60 * 1000;
 function readOpportunityCache() {
   try {
@@ -1544,6 +1544,12 @@ function writeOpportunityCache(records) {
   } catch (error) {
     console.warn("The complete opportunity index could not be cached; it will still work for this visit.", error);
   }
+}
+function isPublicOpportunity(event) {
+  // Older imported listings may predate the visibility field. The database
+  // public-read policy treats a missing visibility as public; mirror that here.
+  const visibility = String(event?.visibility ?? "public").trim().toLowerCase();
+  return visibility === "public";
 }
 function isActiveOpportunity(event, now = Date.now()) {
   const status = String(event.status || "").trim().toLowerCase();
@@ -1569,7 +1575,7 @@ function setOpportunityFiltersBusy(busy) {
   filters.querySelectorAll("input, select, button").forEach(control => { control.disabled = Boolean(busy); });
 }
 function displayOpportunityRecords(records, { render = true, visibleCount = OPPORTUNITY_BATCH_SIZE } = {}) {
-  const loaded = records.filter(event => isActiveOpportunity(event));
+  const loaded = records.filter(event => isPublicOpportunity(event) && isActiveOpportunity(event));
   events = deduplicateVisibleOpportunities(loaded);
   sortOpportunityFeed(events);
   opportunityHasMore = false;
@@ -1606,6 +1612,10 @@ async function loadEvents({ forceRefresh = false } = {}) {
   const visibleBeforeLoad = events.length ? Math.max(OPPORTUNITY_BATCH_SIZE, allEventsVisible) : OPPORTUNITY_BATCH_SIZE;
   let cached = null;
   if (!forceRefresh) cached = readOpportunityCache();
+  // Do not let an empty or fully expired cache suppress the first live batch.
+  // v4 also invalidates v23.4 caches that were created with the old strict
+  // visibility filter and could therefore be incomplete.
+  if (cached && !cached.some(event => isPublicOpportunity(event) && isActiveOpportunity(event))) cached = null;
   if (cached) {
     opportunityIndexReady = true;
     setOpportunityFiltersBusy(false);
@@ -1629,11 +1639,22 @@ async function loadEvents({ forceRefresh = false } = {}) {
   try {
     const snapshot = await getAllDocs(query(
       collection(db, "hackathons"),
-      where("visibility", "==", "public"),
       orderBy("__createdAt", "desc")
     ), {
-      pageSize: 500,
-      concurrency: 3,
+      // Small first batch renders the homepage preview quickly. Remaining
+      // catalogue pages are fetched concurrently without blocking the preview.
+      pageSize: 100,
+      concurrency: 4,
+      onBatch: (batchSnapshot, progress) => {
+        if (cached) return;
+        const batchRecords = (batchSnapshot.docs || []).map(docSnap => {
+          const data = docSnap.data();
+          return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
+        });
+        displayOpportunityRecords(batchRecords, { visibleCount: visibleBeforeLoad });
+        if (hint) hint.textContent = `Preview ready · ${events.length.toLocaleString()} active opportunities found so far. Loading the complete index…`;
+        if (loadedNumber) loadedNumber.textContent = Number(progress.loaded || 0).toLocaleString();
+      },
       onProgress: (loaded, total) => {
         if (cached) return;
         const formattedLoaded = Number(loaded || 0).toLocaleString();
@@ -1663,9 +1684,15 @@ async function loadEvents({ forceRefresh = false } = {}) {
     } else {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
-      if (grid) grid.innerHTML = '<div class="loading-card">Could not load the complete opportunity index. Check your connection and database permissions, then refresh.</div>';
-      if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">The complete opportunity directory could not be loaded.</div>';
-      if (hint) hint.textContent = "The full index could not be loaded. Filters remain disabled so results are not misleading.";
+      if (events.length) {
+        if (grid) renderEvents();
+        if ($("#eventGridAll")) $("#eventGridAll").innerHTML = `<div class="loading-card">Showing ${events.length.toLocaleString()} opportunities from the first batch. The rest could not be loaded. Check public catalogue permissions and refresh to retry.</div>`;
+        if (hint) hint.textContent = `Partial catalogue · ${events.length.toLocaleString()} active opportunities loaded. Search and filters will unlock when the full index is available.`;
+      } else {
+        if (grid) grid.innerHTML = '<div class="loading-card">Could not load opportunities. Check your connection and public catalogue permissions, then refresh.</div>';
+        if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">The public opportunity directory could not be loaded. Please refresh to retry.</div>';
+        if (hint) hint.textContent = "The public catalogue could not be loaded. Check the Supabase public-read policy.";
+      }
     }
   } finally {
     eventsLoadInProgress = false;
@@ -4705,7 +4732,7 @@ function showSettingsTab(tab){$$('[data-settings-panel]').forEach(p=>p.classList
 const tourSteps=[
  {route:"feed",selector:"#builderFeedPage .section-heading",title:"Builder feed",text:"Ship project launches, demos and progress updates. Builders can upvote, comment, repost, save and share public posts. You can control post visibility when publishing."},
  {route:"home",selector:".hero-copy",title:"Welcome to HackTheta",text:"Your builder network starts here. Discover opportunities, build your profile, meet collaborators and turn your ideas into real projects. The top navigation opens dedicated sections rather than stacking every feature on one screen."},
- {route:"opportunities",selector:"#opportunitiesContent, #opportunitiesSignInGate",title:"Opportunity radar",text:"Explore hackathons, case competitions, coding events, bootcamps and courses. Filter by skill, country, format, eligibility, cost and deadline. Event listings and details require a signed-in member account."},
+ {route:"opportunities",selector:"#opportunitiesContent, #opportunitiesSignInGate",title:"Opportunity radar",text:"Browse public hackathons, case competitions, coding events, bootcamps and courses without signing in. Filter by skill, country, format, eligibility, cost and deadline. Saving opportunities requires an account."},
  {route:"career",selector:"#careerPage .career-hero",title:"Career Match",text:"Analyse a resume against a target role, plan skill development, practise interviews and track applications."},
  {route:"people",selector:"#people .section-heading",title:"Community directory",text:"Search discoverable builders by their public profile, interests and skills. Open a profile to understand a builder's background, then start a direct conversation or invite them to a project group."},
  {route:"career",selector:"#careerPage .career-hero",title:"Career Match",text:"Analyse a resume against a target role, plan skill development, practise interviews and track applications."},
