@@ -6,38 +6,79 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const appJs = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
+const dataLayer = fs.readFileSync(path.join(__dirname, "../public/data-layer.js"), "utf8");
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 const schema = fs.readFileSync(path.join(__dirname, "../supabase-opportunities-pagination-v23.2.sql"), "utf8");
+const polishCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
+const socialApi = fs.readFileSync(path.join(__dirname, "../api/social-v13.js"), "utf8");
 
-const extract = (start, end) => appJs.slice(appJs.indexOf(start), appJs.indexOf(end, appJs.indexOf(start)));
+const extract = (source, start, end) => {
+  const from = source.indexOf(start);
+  assert.notEqual(from, -1, `Missing source marker: ${start}`);
+  const to = source.indexOf(end, from + start.length);
+  return source.slice(from, to < 0 ? source.length : to);
+};
 
-test("opportunity loading uses a bounded, deterministic first page", () => {
-  const loadEvents = extract("async function loadEvents(", "\nasync function showMoreOpportunities");
-  assert.match(loadEvents, /const pageSize = OPPORTUNITY_PAGE_SIZE/);
+test("opportunity loading fetches the complete public index before enabling filters", () => {
+  const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
+  assert.match(loadEvents, /getAllDocs\(query\(/);
+  assert.match(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /limit\(pageSize\)/);
-  assert.doesNotMatch(loadEvents, /while\s*\(/);
-  assert.match(appJs, /const OPPORTUNITY_PAGE_SIZE = 80, OPPORTUNITY_BATCH_SIZE = 24/);
+  assert.match(loadEvents, /pageSize:\s*500/);
+  assert.match(loadEvents, /concurrency:\s*3/);
+  assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
+  assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
+  assert.match(appJs, /const OPPORTUNITY_BATCH_SIZE = 24/);
+  assert.match(appJs, /hacktheta-opportunities-cache-v3-complete/);
+  assert.match(appJs, /complete:\s*true/);
+  assert.doesNotMatch(loadEvents, /limit\(pageSize\)/);
 });
 
-test("Show More fetches the next cursor page and appends without replacing prior pages", () => {
-  const nextPage = extract("async function fetchNextOpportunityPage(", "\nasync function loadEvents(");
-  assert.match(nextPage, /startAfter\(opportunityCursor\)/);
-  assert.match(nextPage, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(nextPage, /opportunityCursor = docs\.at\(-1\)/);
-  assert.match(nextPage, /displayOpportunityRecords\(records, \{ append: true, render: false \}\)/);
-  const showMore = extract("async function showMoreOpportunities(", "\nfunction eventCategoryValue");
-  assert.match(showMore, /const target = before \+ OPPORTUNITY_BATCH_SIZE/);
-  assert.match(showMore, /while \(filteredEvents\(\)\.length < target && opportunityHasMore && attempts < 2\)/);
+test("the data layer reads complete indexes in stable bounded parallel range batches", () => {
+  const getAllDocs = extract(dataLayer, "export async function getAllDocs(", "\nexport async function getDoc(");
+  assert.match(getAllDocs, /count:\s*"exact"/);
+  assert.match(getAllDocs, /\.range\(offset, offset \+ safePageSize - 1\)/);
+  assert.match(getAllDocs, /safeConcurrency = Math\.max\(1, Math\.min\(5/);
+  assert.match(getAllDocs, /await Promise\.all\(/);
+  assert.match(getAllDocs, /\.order\("doc_id", \{ ascending: true \}\)/);
+  assert.match(getAllDocs, /onProgress\?\./);
+  assert.match(getAllDocs, /return makeSnapshot\(rows\)/);
+});
+
+test("Show More reveals the next matching records locally and keeps feed order", () => {
+  const showMore = extract(appJs, "function showMoreOpportunities(", "\nfunction eventCategoryValue");
+  assert.match(showMore, /const before = allEventsVisible/);
+  assert.match(showMore, /const list = filteredEvents\(\)/);
+  assert.match(showMore, /before \+ OPPORTUNITY_BATCH_SIZE/);
+  assert.doesNotMatch(showMore, /eventsLoadInProgress/);
   assert.match(showMore, /renderEvents\(\{ append: true, previousVisible: before \}\)/);
-  assert.match(showMore, /opportunityPreservedPrefix =/);
-  const filter = extract("function filteredEvents(", "\nfunction dateLabel");
-  assert.match(filter, /const positions = new Map\(opportunityPreservedPrefix/);
-  assert.match(filter, /list = \[...pinned/);
+  assert.doesNotMatch(showMore, /fetchNextOpportunityPage|startAfter|opportunityCursor|Math\.random/);
+  assert.match(appJs, /const canAppend = append && existingIds\.length === previousVisible/);
+  assert.match(appJs, /shown\.slice\(previousVisible\)/);
+  assert.doesNotMatch(appJs, /opportunityPreservedPrefix|opportunityCursor|fetchNextOpportunityPage/);
+});
+
+test("background index refresh preserves the current visible batch", () => {
+  const display = extract(appJs, "function displayOpportunityRecords(", "\nfunction updateOpportunityPager");
+  const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
+  assert.match(display, /visibleCount = OPPORTUNITY_BATCH_SIZE/);
+  assert.match(display, /Math\.max\(OPPORTUNITY_BATCH_SIZE, Number\(visibleCount\)/);
+  assert.match(loadEvents, /const visibleBeforeLoad = events\.length \? Math\.max\(OPPORTUNITY_BATCH_SIZE, allEventsVisible\)/);
+  assert.match(loadEvents, /displayOpportunityRecords\(records, \{ visibleCount: visibleBeforeLoad \}\)/);
+});
+
+test("directory counts and the selected opportunity type remain visible after filtering", () => {
+  assert.match(html, /id="opportunityLoadedNumber"/);
+  assert.match(html, /id="opportunityResultType"/);
+  const renderEvents = extract(appJs, "function renderEvents(", "\nfunction shareOpportunity");
+  assert.match(renderEvents, /events\.length\.toLocaleString\(\)/);
+  assert.match(renderEvents, /list\.length\.toLocaleString\(\)/);
+  assert.match(renderEvents, /selectedType\.toLowerCase\(\)/);
+  assert.match(appJs, /setTimeout\(\(\)=>\{allEventsVisible=24;renderEvents\(\);syncDiscoveryCardStates\(\);\},140\)/);
 });
 
 test("opportunity feed order is stable across source refreshes", () => {
-  const sort = extract("function sortOpportunityFeed(", "\nfunction displayOpportunityRecords");
+  const sort = extract(appJs, "function sortOpportunityFeed(", "\nfunction setOpportunityFiltersBusy");
   assert.match(sort, /firstSeenAt \|\| b\.ingestedAt \|\| b\.createdAt/);
   assert.match(sort, /firstSeenAt \|\| a\.ingestedAt \|\| a\.createdAt/);
   assert.match(sort, /localeCompare/);
@@ -45,7 +86,7 @@ test("opportunity feed order is stable across source refreshes", () => {
 });
 
 test("completed and expired opportunities are removed before they can be shown", () => {
-  const active = extract("function isActiveOpportunity(", "\nfunction sortOpportunityFeed");
+  const active = extract(appJs, "function isActiveOpportunity(", "\nfunction sortOpportunityFeed");
   assert.match(active, /completed/);
   assert.match(active, /cancelled/);
   assert.match(active, /archived/);
@@ -55,11 +96,56 @@ test("completed and expired opportunities are removed before they can be shown",
   assert.match(active, /if \(eventEnd && eventEnd < now\) return false/);
 });
 
-test("legacy opportunity records are backfilled and receive a pagination index", () => {
+test("legacy opportunity records retain the stable ordering index", () => {
   assert.match(schema, /documents_hackathons_public_created_idx/);
   assert.match(schema, /created_at DESC, doc_id ASC/);
-  const dataLayer = fs.readFileSync(path.join(__dirname, "../public/data-layer.js"), "utf8");
   assert.match(dataLayer, /__createdAt/);
   assert.match(dataLayer, /order\("created_at"/);
-  assert.match(dataLayer, /__cursorCreatedAt/);
+});
+
+test("profile avatars use one canonical image and do not revive a removed provider photo", () => {
+  const helper = extract(appJs, "function profileAvatarUrl(", "\nfunction socialAvatar");
+  assert.match(helper, /hasOwnProperty\.call\(profile, "avatarUrl"\)/);
+  assert.match(helper, /if \(ownCamelValue\) return validUrl\(profile\.avatarUrl\)/);
+  assert.match(helper, /if \(ownCamelValue\) return validUrl\(profile\.avatarUrl\);[\s\S]*?return validUrl\(candidate\) \|\| validUrl\(fallback\)/);
+  assert.match(helper, /isCurrentMember && publicProfile && profile !== publicProfile/);
+  assert.match(appJs, /p\.avatar_url = profileAvatarUrl\(publicProfile, currentUser\.photoURL\) \|\| null/);
+  assert.match(appJs, /const avatarUrl = p\.isPublic \? profileAvatarUrl\(p\) : ""/);
+  assert.match(appJs, /const authUpdates = \{ displayName: name, photoURL: profile\.avatarUrl \|\| "" \}/);
+  assert.match(appJs, /await syncSocialProfile\(profile\)/);
+});
+
+test("public profile preview is owner-only and excludes non-public activity", () => {
+  assert.match(html, /id="viewPublicProfileBtn"/);
+  assert.match(appJs, /preview=public/);
+  assert.match(appJs, /id="exitPublicProfilePreview"/);
+  assert.match(appJs, /navigateToRoute\("profile"\)/);
+  assert.match(socialApi, /body\.publicPreview === true && profile\.id === user\.id/);
+  assert.match(socialApi, /body\.publicPreview === true && target\.id === user\.id/);
+  assert.match(socialApi, /if \(publicPreview\) query = query\.eq\("visibility", "public"\)/);
+  assert.match(socialApi, /if \(publicPreview\) repliesQuery = repliesQuery\.eq\("posts\.visibility", "public"\)/);
+  assert.match(socialApi, /publicHackathonCount\(client, profile\.id\)/);
+  assert.match(polishCss, /\.btn-preview-exit[^{]*\{[^}]*min-height:58px/s);
+});
+
+test("opportunity sharing creates a Kyzept-branded card and includes both destinations", () => {
+  assert.match(appJs, /kyzept-ai-logo-white\.png/);
+  assert.match(appJs, /OFFICIAL ORGANISER WEBSITE/);
+  assert.match(appJs, /EXPLORE ON HACKTHETA/);
+  assert.match(appJs, /navigator\.canShare\?\.\(\{ files: \[file\] \}\)/);
+  assert.match(appJs, /uploadChatFile\(file, "file", conversationId\)/);
+  assert.match(appJs, /async function shareViaWhatsApp\(item, popup = null\)/);
+  assert.match(appJs, /data-share-whatsapp/);
+  assert.match(appJs, /downloadShareCard\(blob, shareFilename\(normalized\)\)/);
+  assert.match(appJs, /Official organiser website: \$\{url\}/);
+  assert.match(appJs, /Explore on HackTheta: \$\{hackthetaUrl\}/);
+  assert.match(appJs, /shareTextForItem\(\{ \.\.\.item, url, hackthetaUrl:/);
+});
+
+test("home capability cards use illustrated, responsive presentation and persistent Kyzept branding", () => {
+  assert.match(html, /capability-grid-illustrated/);
+  assert.equal((html.match(/class="capability-art"/g) || []).length, 8);
+  assert.match(html, /class="kyzept-bg-text"/);
+  assert.match(polishCss, /@keyframes kyzept-watermark-drift/);
+  assert.match(polishCss, /@media\s*\(prefers-reduced-motion:reduce\)/);
 });

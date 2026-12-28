@@ -39,6 +39,13 @@ async function getProfileByUsername(client, username) {
   if (!data) throw Object.assign(new Error("That profile could not be found."), { status: 404 });
   return data;
 }
+async function publicHackathonCount(client, profileId) {
+  const { data, error } = await client.from("documents").select("data")
+    .eq("collection_path", "hackathonHistory").eq("owner_uid", profileId).limit(200);
+  if (error) throw error;
+  return (data || []).filter(row => row.data?.visibility === "public").length;
+}
+
 async function canViewProfile(client, viewerId, profile) {
   if (viewerId === profile.id) return true;
   const { data: blocked, error: blockError } = await client.from("user_blocks").select("blocker_id,blocked_id").or(`and(blocker_id.eq.${viewerId},blocked_id.eq.${profile.id}),and(blocker_id.eq.${profile.id},blocked_id.eq.${viewerId})`).limit(1);
@@ -201,7 +208,8 @@ async function handler(req, res) {
         const {data:request,error:requestError}=await client.from("follows").select("status").eq("follower_id",user.id).eq("following_id",profile.id).maybeSingle();
         if(requestError)throw requestError;
         const restrictedProfile={id:profile.id,username:profile.username,display_name:profile.display_name,avatar_url:profile.avatar_url,cover_url:profile.cover_url,is_verified:profile.is_verified,profile_visibility:profile.profile_visibility,follower_count:profile.follower_count,following_count:profile.following_count,post_count:profile.post_count,upvote_count:profile.upvote_count,created_at:profile.created_at};
-        return res.status(200).json({profile:restrictedProfile,profileRestricted:true,followStatus:request?.status||null,hackathonCount:profile.hackathon_count||0});
+        const hackathonCount = await publicHackathonCount(client, profile.id);
+        return res.status(200).json({profile:restrictedProfile,profileRestricted:true,followStatus:request?.status||null,hackathonCount});
       }
       return res.status(200).json({profile});
     }
@@ -320,17 +328,20 @@ async function handler(req, res) {
 
     if (action === "profile") {
       const profile = await getProfileByUsername(client, body.username);
-      const allowed = await canViewProfile(client, user.id, profile);
+      const publicPreview = body.publicPreview === true && profile.id === user.id;
       const visibility = profile.profile_visibility || (profile.is_private ? "private" : "public");
+      const allowed = publicPreview ? visibility === "public" : await canViewProfile(client, user.id, profile);
       if (!allowed) {
         const { data: request, error: requestError } = await client.from("follows").select("status").eq("follower_id",user.id).eq("following_id",profile.id).maybeSingle();
         if(requestError)throw requestError;
         const restrictedProfile = { id: profile.id, username: profile.username, display_name: profile.display_name, avatar_url: profile.avatar_url, cover_url: profile.cover_url, is_verified: profile.is_verified, profile_visibility: visibility, follower_count: profile.follower_count, following_count: profile.following_count, post_count: profile.post_count, upvote_count: profile.upvote_count, created_at: profile.created_at };
-        return res.status(200).json({ profile: restrictedProfile, profileRestricted: true, posts: [], nextCursor: null, followStatus: request?.status || null, followsYou: false, hackathons: [], hackathonCount: profile.hackathon_count || 0, followRequests: [] });
+        const hackathonCount = await publicHackathonCount(client, profile.id);
+        return res.status(200).json({ profile: restrictedProfile, profileRestricted: true, posts: [], nextCursor: null, followStatus: request?.status || null, followsYou: false, hackathons: [], hackathonCount, followRequests: [] });
       }
       const cursor = parseCursor(body);
       let query = client.from("posts").select("*").eq("author_id", profile.id).eq("is_deleted", false).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(21);
-      if (profile.id !== user.id) query = query.neq("visibility", "private");
+      if (publicPreview) query = query.eq("visibility", "public");
+      else if (profile.id !== user.id) query = query.neq("visibility", "private");
       if (cursor) query = query.or(`created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`);
       const posts = await getPosts(client, query, user.id);
       const [{ data: followRow }, { data: myFollow }, { data: participations }, { data: followRequests }] = await Promise.all([
@@ -339,13 +350,15 @@ async function handler(req, res) {
         client.from("documents").select("doc_id,data").eq("collection_path", "hackathonHistory").eq("owner_uid", profile.id).limit(100),
         profile.id === user.id ? client.from("follows").select("id,created_at,profiles!follows_follower_id_fkey(id,username,display_name,avatar_url)").eq("following_id", user.id).eq("status", "pending").limit(50) : Promise.resolve({ data: [] })
       ]);
-      const history = (participations || []).map(row => row.data || {}).filter(row => profile.id === user.id || row.visibility === "public").sort((a,b) => Number(b.year || 0)-Number(a.year || 0));
-      return res.status(200).json({ profile, posts: posts.slice(0,20), nextCursor: posts.length > 20 ? { createdAt: posts[19].created_at, id: posts[19].id } : null, followStatus: followRow?.status || null, followsYou: Boolean(myFollow), hackathons: history, hackathonCount: profile.id === user.id ? (participations || []).length : Number(profile.hackathon_count || history.length), followRequests: (followRequests || []).map(row=>({id:row.id,created_at:row.created_at,profile:row.profiles})) });
+      const history = (participations || []).map(row => row.data || {}).filter(row => publicPreview ? row.visibility === "public" : (profile.id === user.id || row.visibility === "public")).sort((a,b) => Number(b.year || 0)-Number(a.year || 0));
+      return res.status(200).json({ profile, posts: posts.slice(0,20), nextCursor: posts.length > 20 ? { createdAt: posts[19].created_at, id: posts[19].id } : null, followStatus: publicPreview ? null : (followRow?.status || null), followsYou: publicPreview ? false : Boolean(myFollow), hackathons: history, hackathonCount: publicPreview ? history.length : (profile.id === user.id ? (participations || []).length : Number(profile.hackathon_count || history.length)), followRequests: publicPreview ? [] : (followRequests || []).map(row=>({id:row.id,created_at:row.created_at,profile:row.profiles})) });
     }
 
     if (action === "profile-tab") {
       const target = await getProfileByUsername(client, body.username);
-      if (!(await canViewProfile(client,user.id,target))) return fail(res,403,"This profile is private.");
+      const publicPreview = body.publicPreview === true && target.id === user.id;
+      const visibility = target.profile_visibility || (target.is_private ? "private" : "public");
+      if (publicPreview ? visibility !== "public" : !(await canViewProfile(client,user.id,target))) return fail(res,403,"This profile is private.");
       const tab = ["posts","replies","media","likes","followers","following"].includes(body.tab) ? body.tab : "posts";
       let payload = [];
       if (tab === "followers" || tab === "following") {
@@ -365,11 +378,14 @@ async function handler(req, res) {
         const profileMap=new Map((profiles||[]).map(profile=>[profile.id,profile]));
         payload=liked.map(post=>({...post,author:profileMap.get(post.author_id)||null}));
       } else if(tab === "replies") {
-        const { data, error } = await client.from("comments").select("id,content,created_at,post_id,posts(id,content,author_id)").eq("author_id",target.id).eq("is_deleted",false).order("created_at",{ascending:false}).limit(30);
+        let repliesQuery = client.from("comments").select("id,content,created_at,post_id,posts!inner(id,content,author_id,visibility)").eq("author_id",target.id).eq("is_deleted",false).order("created_at",{ascending:false}).limit(30);
+        if (publicPreview) repliesQuery = repliesQuery.eq("posts.visibility", "public");
+        const { data, error } = await repliesQuery;
         if(error)throw error; payload=data||[];
       } else {
         let q=client.from("posts").select("*").eq("author_id",target.id).eq("is_deleted",false).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(21);
-        if(target.id!==user.id)q=q.neq("visibility","private");
+        if(publicPreview)q=q.eq("visibility","public");
+        else if(target.id!==user.id)q=q.neq("visibility","private");
         if(tab === "media")q=q.not("media_url","is",null);
         const cursor=parseCursor(body); if(cursor)q=q.or(`created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`);
         const rows=await getPosts(client,q,user.id); payload=rows.slice(0,20);

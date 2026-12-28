@@ -263,6 +263,81 @@ export async function getDocs(target) {
   return makeSnapshot(applyQuery(await fetchRows(collectionRef, constraints), constraints));
 }
 
+/**
+ * Read a complete, filtered collection in deterministic range batches.
+ * Use for client-side catalogues that must support instant local search/filtering;
+ * keep normal feeds on getDocs() so their network and memory use stay bounded.
+ */
+export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onProgress } = {}) {
+  const collectionRef = target?.__kind === "query" ? target.collectionRef : target;
+  const constraints = target?.__kind === "query" ? target.constraints : [];
+  if (!collectionRef?.path) throw new Error("A collection is required to load the full index.");
+  await requireSession();
+
+  const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 500)));
+  const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 3)));
+  const columns = "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
+  const safeField = field => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(field)) ? String(field) : null;
+  const buildPage = async (offset, includeCount = false) => {
+    let request = supabaseClient.from("documents").select(columns, includeCount ? { count: "exact" } : undefined)
+      .eq("collection_path", collectionRef.path);
+    for (const constraint of constraints.filter(item => item.type === "where")) {
+      const field = safeField(constraint.field);
+      if (!field) continue;
+      const scalarColumn = `data->>${field}`;
+      switch (constraint.op) {
+        case "==": request = request.eq(scalarColumn, String(constraint.value)); break;
+        case "!=": request = request.neq(scalarColumn, String(constraint.value)); break;
+        case ">": request = request.gt(scalarColumn, String(constraint.value)); break;
+        case ">=": request = request.gte(scalarColumn, String(constraint.value)); break;
+        case "<": request = request.lt(scalarColumn, String(constraint.value)); break;
+        case "<=": request = request.lte(scalarColumn, String(constraint.value)); break;
+        case "array-contains": request = applyArrayContainsFilter(request, field, constraint.value); break;
+        case "in":
+          if (Array.isArray(constraint.value) && constraint.value.length) request = request.in(scalarColumn, constraint.value.map(String));
+          break;
+      }
+    }
+    const ordering = constraints.filter(item => item.type === "orderBy");
+    for (const constraint of ordering) {
+      const field = constraint.field === "__createdAt" ? "__createdAt" : safeField(constraint.field);
+      if (field === "__createdAt") request = request.order("created_at", { ascending: constraint.direction !== "desc", nullsFirst: false });
+      else if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
+    }
+    request = request.order("doc_id", { ascending: true }).range(offset, offset + safePageSize - 1);
+    const { data, error, count } = await request;
+    if (error) throw error;
+    return { rows: (data || []).map(row => ({ ...row, data: row.data || {} })), count };
+  };
+
+  const first = await buildPage(0, true);
+  const rows = [...first.rows];
+  const total = Number.isFinite(first.count) ? first.count : null;
+  try { onProgress?.(rows.length, total); } catch {}
+
+  if (total !== null) {
+    const offsets = [];
+    for (let offset = safePageSize; offset < total; offset += safePageSize) offsets.push(offset);
+    for (let index = 0; index < offsets.length; index += safeConcurrency) {
+      const batch = await Promise.all(offsets.slice(index, index + safeConcurrency).map(offset => buildPage(offset)));
+      for (const page of batch) rows.push(...page.rows);
+      try { onProgress?.(rows.length, total); } catch {}
+    }
+  } else {
+    let offset = safePageSize;
+    let lastSize = first.rows.length;
+    while (lastSize === safePageSize) {
+      const page = await buildPage(offset);
+      rows.push(...page.rows);
+      lastSize = page.rows.length;
+      offset += safePageSize;
+      try { onProgress?.(rows.length, null); } catch {}
+    }
+  }
+  try { onProgress?.(rows.length, total ?? rows.length); } catch {}
+  return makeSnapshot(rows);
+}
+
 export async function getDoc(ref) {
   await requireSession();
 
