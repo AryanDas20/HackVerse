@@ -1032,7 +1032,7 @@ function initSupabase() {
       privateProfile = null; publicProfile = null; events = []; savedIds.clear(); currentConversations=[]; currentMessages=[]; pendingChatFile = null; builderPosts=[]; builderPostVotes=[]; builderPostReposts=[]; builderPostComments=[]; builderPostSaves=[]; builderFollows=[]; hackathonHistory=[]; renderPendingChatAttachment(); renderNotificationCenter(); renderBuilderFeed(); renderHackathonHistory(); profileIsMandatory = false; hideModal("profileModal"); hideModal("eventModal");
       $("#eventModalContent").innerHTML = ""; detachRealtimeListeners(); renderSaved(); renderMyProfile(); renderProjects([]); renderConversationList([]);
       $("#chatPlaceholder").hidden = false; $("#chatActive").hidden = true; activeAiConversationId = null; currentAiMessages = []; pendingAiActions = []; updateAiAccessUI(); renderAiMessages();
-      setSystemNotice(""); updateEventAccessUI(); renderEvents(); searchPeople(); handleRoute(); return;
+      setSystemNotice(""); updateEventAccessUI(); void loadEvents(); renderEvents(); searchPeople(); handleRoute(); return;
     }
     updateEventAccessUI();
     handleRoute();
@@ -1454,13 +1454,13 @@ async function runDiscoveryManually() {
 }
 
 function updateEventAccessUI() {
-  const signedIn = Boolean(currentUser);
+  // Public opportunity discovery is intentionally available before sign-in.
   const homeContent = $("#homeEventsContent"); const homeGate = $("#homeEventsSignInGate");
   const directoryContent = $("#opportunitiesContent"); const directoryGate = $("#opportunitiesSignInGate");
-  if (homeContent) homeContent.hidden = !signedIn;
-  if (homeGate) homeGate.hidden = signedIn;
-  if (directoryContent) directoryContent.hidden = !signedIn;
-  if (directoryGate) directoryGate.hidden = signedIn;
+  if (homeContent) homeContent.hidden = false;
+  if (homeGate) homeGate.hidden = true;
+  if (directoryContent) directoryContent.hidden = false;
+  if (directoryGate) directoryGate.hidden = true;
 }
 
 function canonicalOpportunityUrl(value) {
@@ -1596,10 +1596,7 @@ function updateOpportunityPager(list = filteredEvents()) {
 async function loadEvents({ forceRefresh = false } = {}) {
   if (eventsLoadInProgress) return;
   const grid = $("#eventGrid");
-  if (!currentUser) {
-    events = []; opportunityHasMore = false; opportunityIndexReady = false;
-    setOpportunityFiltersBusy(true); updateEventAccessUI(); renderEvents(); renderSaved(); return;
-  }
+  // Public catalogue reads do not require an account; personal saves still do.
   if (!db) {
     if (grid) grid.innerHTML = '<div class="loading-card">Connect Supabase to load real opportunities. No sample events are bundled with this website.</div>';
     $("#eventGridAll").innerHTML = '<div class="loading-card">Connect Supabase to load the live opportunity directory.</div>';
@@ -1618,7 +1615,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
   } else {
     opportunityIndexReady = false;
     setOpportunityFiltersBusy(true);
-    if (grid) grid.innerHTML = '<div class="loading-card">Building the complete opportunity index…</div>';
+    if (grid) grid.innerHTML = '<div class="opportunity-loading"><span class="opportunity-loading-orbit">✦</span><strong>Finding fresh opportunities</strong><p>Loading the public directory in the background. You can keep browsing while it updates.</p><div class="opportunity-loading-track"><i></i></div><small>Connecting to opportunity sources…</small></div>';
     if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">Loading every public opportunity before enabling filters…</div>';
     allEventsVisible = visibleBeforeLoad;
   }
@@ -1626,7 +1623,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
   eventsLoadInProgress = true;
   const hint = $("#allOpportunityHint");
   const loadedNumber = $("#opportunityLoadedNumber");
-  if (hint && !cached) hint.textContent = "Connecting to the discovery library…";
+  if (hint && !cached) hint.textContent = "Loading the opportunity universe… the home preview will appear as soon as the first complete index is ready.";
   if (loadedNumber && !cached) loadedNumber.textContent = "…";
   updateOpportunityPager();
   try {
@@ -1804,7 +1801,9 @@ function opportunityCard(event, index) {
   const place = event.location || [event.city,event.region,event.country].filter(Boolean).join(", ") || (mode === "Online" ? "Online / remote" : "Location not listed");
   const track = (event.tracks || event.tags || []).slice(0,2).join(" · ");
   const sourceCredit = event.sourceName === "Brabble.ai" ? ' · via <a href="https://brabble.ai/" target="_blank" rel="noopener noreferrer">Brabble.ai</a>' : (event.sourceName && event.organizer ? ` · via ${esc(event.sourceName)}` : "");
-  return `<article class="event-card opportunity-card" data-opportunity-card="${esc(event.id)}"><div class="event-banner b${(index%3)+1}"><span class="tag">${esc(cat)}</span><span class="tag">${esc(mode)}</span></div><div class="event-body"><div class="event-source">${esc(organizer)}${sourceCredit}</div><h3>${esc(event.title || "Untitled opportunity")}</h3><p class="event-desc">${esc(event.summary || "Open the original organiser listing for its full details.")}</p><div class="event-facts"><span>◎ ${esc(place)}</span>${track ? `<span>✦ ${esc(track)}</span>` : ""}<span>◷ ${esc(deadlineText)}</span></div><div class="event-bottom"><span class="event-prize">${esc(prize)}</span><div class="event-actions"><button class="save-btn" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save"}</button><button class="save-btn" data-share-opportunity="${esc(event.id)}">↗ Share</button><button class="register-btn" data-view-event="${esc(event.id)}">Read details ↗</button></div></div></div></article>`;
+  const cover = validUrl(event.bannerImage || event.coverImage || event.imageUrl || event.image || event.thumbnailUrl);
+  const bannerStyle = cover ? ` style="background-image:linear-gradient(90deg,rgba(9,14,28,.86),rgba(9,14,28,.24)),url('${esc(cover)}');background-size:cover;background-position:center"` : "";
+  return `<article class="event-card opportunity-card" data-opportunity-card="${esc(event.id)}"><div class="event-banner b${(index%3)+1}"${bannerStyle}><span class="tag">${esc(cat)}</span><span class="tag">${esc(mode)}</span><img class="opportunity-kyzept-mark" src="/kyzept-ai-logo-white.png" alt="Kyzept.ai" loading="lazy"></div><div class="event-body"><div class="event-source">${esc(organizer)}${sourceCredit}</div><h3>${esc(event.title || "Untitled opportunity")}</h3><p class="event-desc">${esc(event.summary || "Open the original organiser listing for its full details.")}</p><div class="event-facts"><span>◎ ${esc(place)}</span>${track ? `<span>✦ ${esc(track)}</span>` : ""}<span>◷ ${esc(deadlineText)}</span></div><div class="event-bottom"><span class="event-prize">${esc(prize)}</span><div class="event-actions"><button class="save-btn" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save"}</button><button class="save-btn" data-share-opportunity="${esc(event.id)}">↗ Share</button><button class="register-btn" data-view-event="${esc(event.id)}">Read details ↗</button></div></div></div></article>`;
 }
 function renderLearningCatalog() {
   const panel = $("#learningCatalog");
@@ -1952,7 +1951,7 @@ function renderEvents({ append = false, previousVisible = 0 } = {}) {
   const resultType = $("#opportunityResultType");
   if (resultType) resultType.textContent = `${list.length.toLocaleString()} ${selectedType.toLowerCase()} matching current filters`;
   if (previewVisible) {
-    const homeList = events.filter(event => isActiveOpportunity(event)).slice(0, 6);
+    const homeList = events.filter(event => isActiveOpportunity(event)).slice(0, 4);
     $("#homeOpportunityCount").textContent = `${events.length.toLocaleString()} opportunities loaded · ${list.length.toLocaleString()} match current filters`;
     preview.innerHTML = homeList.length ? homeList.map(opportunityCard).join("") : `<div class="loading-card">${db ? (events.length ? "No active opportunities are available right now. Explore the full directory for more." : "No opportunities have been published yet. New discoveries will appear here automatically.") : "Connect Supabase to load the live opportunity feed."}</div>`;
     bindOpportunityGridActions(preview);
@@ -1992,8 +1991,7 @@ function shareOpportunity(eventId) {
   openShareMenu({ type: "opportunity", title: event.title || "HackTheta opportunity", description: desc, details, sourceName: event.sourceName || event.sourcePlatform || event.organizer || "Official organiser", url, hackthetaUrl: `${location.origin}/opportunities`, sourceId: event.id, visibility: "public" });
 }
 function viewEvent(eventId) {
-  if (!requireAccount()) return;
-  const event = events.find(e => e.id === eventId); if (!event) { toast("Sign in and reload the opportunity directory first."); return; }
+  const event = events.find(e => e.id === eventId); if (!event) { toast("This opportunity is not in the loaded index yet. Refresh the directory and try again."); return; }
   const cat = eventCategoryValue(event).replace("-"," ");
   const rows = [
     ["Opportunity type",cat], ["Organiser",event.organizer || event.sourceName], ["Country",event.country],
@@ -2008,7 +2006,9 @@ function viewEvent(eventId) {
   ].filter(([,v]) => v !== null && v !== undefined && String(v).trim() && String(v) !== "Not provided");
   const fullDescription = event.description || event.summary || "The source did not provide a longer description. Open the organiser listing for current requirements and details.";
   const url = validUrl(event.officialRegistrationUrl || event.officialEventUrl || event.sourceUrl);
-  $("#eventModalContent").innerHTML = `<div class="event-detail-hero"><span class="detail-category">${esc(cat)}</span><span class="detail-status">${esc(event.verificationStatus || "Source attributed")}</span><h2 id="eventModalTitle">${esc(event.title || "Opportunity details")}</h2><p>${esc(event.organizer || event.sourceName || "Organiser not listed")}</p></div><div class="event-detail-description"><h3>About this opportunity</h3><p>${esc(fullDescription)}</p></div><div class="event-detail-grid">${rows.map(([k,v])=>`<div class="event-detail-fact"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join("")}</div><div class="event-detail-actions"><button class="btn btn-outline" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save opportunity"}</button><button class="btn btn-outline" id="shareEventDetailBtn" type="button">↗ Share</button>${url ? `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open organiser / registration page ↗</a>` : ""}</div><small class="event-source-disclaimer">Details are based on the connected source and may change. Confirm requirements and deadlines on the organiser's page.</small>`;
+  const detailCover = validUrl(event.bannerImage || event.coverImage || event.imageUrl || event.image || event.thumbnailUrl);
+  const detailStyle = detailCover ? ` style="background-image:linear-gradient(100deg,rgba(8,13,25,.94),rgba(8,13,25,.64)),url('${esc(detailCover)}');background-size:cover;background-position:center"` : "";
+  $("#eventModalContent").innerHTML = `<div class="event-detail-hero"${detailStyle}><div class="event-detail-brand"><img src="/kyzept-ai-logo-white.png" alt="Kyzept.ai"><span>OPPORTUNITY SPOTLIGHT · HACKTHETA</span></div><span class="detail-category">${esc(cat)}</span><span class="detail-status">${esc(event.verificationStatus || "Source attributed")}</span><h2 id="eventModalTitle">${esc(event.title || "Opportunity details")}</h2><p>${esc(event.organizer || event.sourceName || "Organiser not listed")}</p></div><div class="event-detail-description"><h3>About this opportunity</h3><p>${esc(fullDescription)}</p></div><div class="event-detail-grid">${rows.map(([k,v])=>`<div class="event-detail-fact"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join("")}</div><div class="event-detail-actions"><button class="btn btn-outline" data-save="${esc(event.id)}">${savedIds.has(event.id)?"♥ Saved":"♡ Save opportunity"}</button><button class="btn btn-outline" id="shareEventDetailBtn" type="button">↗ Share</button>${url ? `<a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open organiser / registration page ↗</a>` : ""}</div><small class="event-source-disclaimer">Details are based on the connected source and may change. Confirm requirements and deadlines on the organiser's page.</small>`;
   $("#eventModalContent [data-save]").onclick = () => saveEvent(event.id);
   $("#shareEventDetailBtn").onclick = () => shareOpportunity(event.id);
   showModal("eventModal");
@@ -5104,11 +5104,11 @@ function bindUI() {
 
   $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"newest":"all";});allEventsVisible=24;renderEvents();syncDiscoveryCardStates();};
   $("#loadMoreEvents").onclick=showMoreOpportunities;
-  $("#refreshEventsBtn").onclick = () => requireAccount() && loadEvents({ forceRefresh: true });
+  $("#refreshEventsBtn").onclick = () => loadEvents({ forceRefresh: true });
   // Refresh cached opportunities only when the user returns to a relevant route
   // and the last successful hydration is old. No background polling or duplicate reads.
   const refreshOpportunityFeed = async () => {
-    if (!currentUser || !db || document.hidden || !["home", "opportunities"].includes(currentRouteName())) return;
+    if (!db || document.hidden || !["home", "opportunities"].includes(currentRouteName())) return;
     if (Date.now() - lastOpportunityRefreshAt < 30 * 60 * 1000) return;
     await loadEvents();
   };

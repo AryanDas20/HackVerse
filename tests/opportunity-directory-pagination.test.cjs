@@ -149,3 +149,18 @@ test("home capability cards use illustrated, responsive presentation and persist
   assert.match(polishCss, /@keyframes kyzept-watermark-drift/);
   assert.match(polishCss, /@media\s*\(prefers-reduced-motion:reduce\)/);
 });
+
+test("home opportunity preview and directory are public, with account-only saves", () => {
+  const access = extract(appJs, "function updateEventAccessUI()", "\nfunction canonicalOpportunityUrl");
+  const loader = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
+  const details = extract(appJs, "function viewEvent(", "\nasync function loadSaved");
+  assert.match(access, /homeContent\.hidden = false/);
+  assert.match(access, /directoryContent\.hidden = false/);
+  assert.doesNotMatch(loader, /if \(!currentUser\)/);
+  assert.doesNotMatch(details, /requireAccount\(\)/);
+  assert.match(appJs, /const homeList = events\.filter\(event => isActiveOpportunity\(event\)\)\.slice\(0, 4\)/);
+  assert.match(appJs, /opportunity-loading-orbit/);
+  assert.match(appJs, /opportunity-kyzept-mark/);
+  assert.match(appJs, /event-detail-brand/);
+  assert.match(appJs, /function saveEvent\(eventId\) \{\n  if \(!requireAccount\(\)\) return;/);
+});

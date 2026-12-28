@@ -167,3 +167,30 @@
   .kyzept-bg-primary,.opportunity-index-orbit span,.opportunity-index-orbit i { animation:none!important; }
   .capability-grid-illustrated .capability-card,.capability-art svg,.opportunity-filters input,.opportunity-filters select { transition:none!important; }
 }
+
+/* v23.4 — public opportunity discovery, quick loading and branded cards */
+.opportunity-loading{grid-column:1/-1;min-height:220px;display:grid;justify-items:center;align-content:center;gap:10px;padding:30px 20px;border:1px solid var(--line);border-radius:20px;background:radial-gradient(circle at 50% 0,rgba(121,233,182,.13),transparent 58%),var(--surface);text-align:center;overflow:hidden}
+.opportunity-loading-orbit{width:48px;height:48px;display:grid;place-items:center;border:1px solid rgba(121,233,182,.45);border-radius:50%;color:#79e9b6;font-size:24px;animation:opportunityOrbit 1.25s linear infinite;box-shadow:0 0 28px rgba(121,233,182,.16)}
+.opportunity-loading strong{font:700 18px 'Space Grotesk';color:var(--text)}
+.opportunity-loading p,.opportunity-loading small{max-width:480px;margin:0;color:var(--muted);font-size:12px;line-height:1.55}
+.opportunity-loading-track{width:min(340px,80%);height:5px;border-radius:20px;background:var(--surface2);overflow:hidden}
+.opportunity-loading-track i{display:block;width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,#79e9b6,#8da7ff);animation:opportunityProgress 1.5s ease-in-out infinite}
+@keyframes opportunityOrbit{to{transform:rotate(360deg)}}
+@keyframes opportunityProgress{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+.opportunity-card .event-banner{isolation:isolate;min-height:128px;align-items:flex-start}
+.opportunity-card .event-banner:after{z-index:-1}
+.opportunity-kyzept-mark{position:absolute;right:13px;bottom:10px;width:clamp(78px,30%,118px);max-height:28px;object-fit:contain;opacity:.92;filter:drop-shadow(0 2px 8px rgba(0,0,0,.3));z-index:1}
+.opportunity-card .event-banner .tag{z-index:2}
+.opportunity-card .register-btn{min-height:38px;padding:10px 15px;border:1px solid transparent;border-radius:11px;background:linear-gradient(115deg,#79e9b6,#8da7ff);color:#101a27;font-size:11px;font-weight:900;box-shadow:0 5px 18px rgba(121,233,182,.18);transition:transform .18s,box-shadow .18s}
+.opportunity-card .register-btn:hover{transform:translateY(-2px);box-shadow:0 9px 24px rgba(121,233,182,.28)}
+.opportunity-card .save-btn{min-height:38px;border-radius:11px;padding:9px 12px;font-size:10px}
+.event-detail-hero{position:relative;overflow:hidden;min-height:190px;padding:20px 18px 24px!important;border:1px solid var(--line);border-radius:18px;background:radial-gradient(circle at 90% 5%,rgba(141,167,255,.28),transparent 38%),linear-gradient(125deg,#142b32,#20213c)!important;color:#fff}
+.event-detail-brand{display:flex;align-items:center;gap:9px;margin-bottom:22px;color:rgba(255,255,255,.75);font-size:9px;font-weight:900;letter-spacing:.12em}
+.event-detail-brand img{width:92px;height:24px;object-fit:contain}
+.event-detail-hero h2{color:#fff!important;max-width:780px}
+.event-detail-hero p{color:rgba(255,255,255,.78)!important}
+.event-detail-hero .detail-category,.event-detail-hero .detail-status{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.18)}
+.event-detail-actions .btn{min-height:46px;border-radius:12px;font-weight:800;transition:transform .18s,filter .18s}
+.event-detail-actions .btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
+@media(max-width:680px){.opportunity-card .event-banner{min-height:112px}.opportunity-card .event-actions{width:100%}.opportunity-card .event-actions>*{flex:1}.event-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.event-detail-actions{display:grid;grid-template-columns:1fr 1fr}.event-detail-actions>a{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.opportunity-loading-orbit,.opportunity-loading-track i{animation:none!important}.opportunity-card .register-btn,.event-detail-actions .btn{transition:none}}
