@@ -10,6 +10,7 @@ const dataLayer = fs.readFileSync(path.join(__dirname, "../public/data-layer.js"
 const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
 const schema = fs.readFileSync(path.join(__dirname, "../supabase-opportunities-pagination-v23.2.sql"), "utf8");
 const polishCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
+const professionalCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v24-professional.css"), "utf8");
 const socialApi = fs.readFileSync(path.join(__dirname, "../api/social-v13.js"), "utf8");
 
 const extract = (source, start, end) => {
@@ -24,8 +25,8 @@ test("opportunity loading fetches the complete public index before enabling filt
   assert.match(loadEvents, /getAllDocs\(query\(/);
   assert.doesNotMatch(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /pageSize:\s*100/);
-  assert.match(loadEvents, /concurrency:\s*4/);
+  assert.match(loadEvents, /pageSize:\s*200/);
+  assert.match(loadEvents, /concurrency:\s*5/);
   assert.match(loadEvents, /onBatch:\s*\(batchSnapshot, progress\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
@@ -232,4 +233,19 @@ test("v24 ordered Supabase migrations and public leaderboard RPC are included", 
   assert.match(leaderboard, /create or replace function public\.get_hacktheta_leaderboard/i);
   assert.match(leaderboard, /grant execute .* to anon, authenticated/i);
   assert.doesNotMatch(leaderboard, /\\n/);
+});
+
+test("Explore loading has animated status copy and a reduced-motion fallback", () => {
+  assert.match(html, /explore-loader-steps/);
+  assert.match(html, /exploreLoadingNote/);
+  assert.match(professionalCss, /@keyframes hv-step-glow/);
+  assert.match(professionalCss, /prefers-reduced-motion:reduce/);
+});
+
+test("leaderboard is a standalone authenticated route, not a Messages tab", () => {
+  assert.match(appJs, /"leaderboard"/);
+  assert.match(appJs, /if \(view === "leaderboard"\).*loadLeaderboard/s);
+  assert.match(html, /href="\/leaderboard" data-route="leaderboard">Leaderboard/);
+  assert.match(html, /id="leaderboardPage" data-view="leaderboard"/);
+  assert.doesNotMatch(html, /data-message-view/);
 });

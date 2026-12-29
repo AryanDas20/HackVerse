@@ -199,3 +199,30 @@ body:not(.light) .public-profile-stat-button:hover b { color:#B9D1BE; }
 @media (max-width:760px) { .hv-section-intro { align-items:flex-start; flex-direction:column; } .hv-section-index { display:none; } .hv-feature-grid { grid-template-columns:1fr; } .hv-feature-item,.hv-feature-item:nth-child(2n) { padding:23px 0 25px; border-left:0; } .hv-feature-item p { min-height:0; } .explore-loading-screen { top:64px; } .explore-loader-foot { gap:10px; } .leaderboard-heading { flex-direction:column; } .leaderboard-period { order:-1; } }
 @media (max-width:540px) { .message-view-tabs { width:100%; } .message-view-tabs button { flex:1; } .leaderboard-panel { padding:17px 13px; } .leaderboard-row { grid-template-columns:30px 36px minmax(0,1fr) auto; gap:8px; padding:12px 4px; } .leaderboard-avatar { width:33px; height:33px; } .leaderboard-person small { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hv-opportunity-heading { text-align:left; } .hv-opportunity-categories { justify-content:flex-start; margin-top:30px; } }
 @media (prefers-reduced-motion:reduce), body.reduce-motion { *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important; } }
+
+
+/* Explore loader: clear animated progress language without fake percentages. */
+.explore-loader-steps { display:flex; align-items:center; justify-content:center; gap:clamp(12px,2.5vw,26px); flex-wrap:wrap; margin-top:10px; }
+.explore-loader-steps span { display:inline-flex; align-items:center; gap:7px; color:var(--color-muted); font-size:11px; font-weight:650; animation:hv-step-glow 3.6s ease-in-out infinite; }
+.explore-loader-steps span::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--color-accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--color-accent) 13%,transparent); }
+.explore-loader-steps span:nth-child(2) { animation-delay:1.2s; }
+.explore-loader-steps span:nth-child(3) { animation-delay:2.4s; }
+.explore-loader-note { margin-top:0!important; font-size:10px!important; opacity:.8; }
+@keyframes hv-step-glow { 0%,100% { opacity:.42; transform:translateY(0); } 18%,42% { opacity:1; transform:translateY(-2px); } }
+.explore-loader-mark { animation:hv-loader-breathe 2.8s ease-in-out infinite; }
+@keyframes hv-loader-breathe { 0%,100% { transform:scale(.97); } 50% { transform:scale(1.035); } }
+
+/* Standalone leaderboard route, separated from the messaging workspace. */
+.leaderboard-page { min-height:calc(100vh - 90px); padding-top:clamp(42px,7vw,88px); }
+.leaderboard-page-intro { display:flex; align-items:center; justify-content:space-between; gap:28px; max-width:1050px; margin:0 auto 36px; }
+.leaderboard-page-intro>div:first-child { max-width:720px; }
+.leaderboard-page-intro h1 { margin:10px 0 12px; font:760 clamp(38px,5.8vw,66px)/1.04 var(--hv-font); letter-spacing:-.06em; }
+.leaderboard-page-intro p { max-width:620px; margin:0; line-height:1.7; }
+.leaderboard-intro-mark { position:relative; display:grid; place-items:center; flex:0 0 118px; width:118px; height:118px; border:1px solid var(--color-border); border-radius:32px; background:color-mix(in srgb,var(--color-accent) 9%,var(--color-surface)); transform:rotate(6deg); }
+.leaderboard-intro-mark span { color:var(--color-primary); font:800 38px/1 var(--hv-font); letter-spacing:-.07em; }
+.leaderboard-intro-mark i,.leaderboard-intro-mark b { position:absolute; width:8px; height:8px; border-radius:50%; background:var(--color-accent); }
+.leaderboard-intro-mark i { top:15px; right:17px; }
+.leaderboard-intro-mark b { bottom:16px; left:17px; opacity:.55; }
+.leaderboard-page .leaderboard-panel { max-width:1050px; margin:0 auto; }
+@media (max-width:620px) { .leaderboard-page-intro { align-items:flex-start; } .leaderboard-intro-mark { flex-basis:66px; width:66px; height:66px; border-radius:20px; } .leaderboard-intro-mark span { font-size:23px; } .explore-loader-steps { flex-direction:column; align-items:flex-start; gap:8px; } }
+@media (prefers-reduced-motion:reduce) { .explore-loader-steps span,.explore-loader-mark,.loader-ring-a,.loader-ring-b,.explore-loader-track i { animation:none!important; } }

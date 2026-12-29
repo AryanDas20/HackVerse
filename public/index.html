@@ -52,6 +52,7 @@
       <div class="nav-more">
         <button type="button" id="navMoreBtn" aria-expanded="false" aria-controls="navMoreMenu">More <span aria-hidden="true">⌄</span></button>
         <div class="nav-more-menu" id="navMoreMenu" hidden>
+          <a href="/leaderboard" data-route="leaderboard">Leaderboard</a>
           <a href="/news" data-route="news">Tech News</a>
           <a href="/career" data-route="career" class="nav-career">Career Match ✧</a>
           <a href="/aiwish" data-route="aiwish" class="nav-aiwish">AI Wish ✦</a>
@@ -205,6 +206,8 @@
         <p id="exploreLoadingDetail">Collecting public listings and organising the directory before it opens.</p>
         <div class="explore-loader-track" aria-hidden="true"><i></i></div>
         <div class="explore-loader-foot"><span><i></i> Search and filters unlock when the full index is ready</span><span class="explore-loader-live">LIVE DIRECTORY</span></div>
+        <div class="explore-loader-steps" aria-label="Loading tasks"><span class="is-active">Connecting to sources</span><span>Collecting listings</span><span>Preparing search and filters</span></div>
+        <p class="explore-loader-note" id="exploreLoadingNote">Usually just a moment. A saved complete index opens instantly on your next visit.</p>
         <button class="btn btn-primary" type="button" id="retryExploreLoad" hidden>Try loading again ↻</button>
       </div>
       <div id="opportunitiesContent" hidden>
@@ -341,10 +344,6 @@
 
     <section class="section wrap" id="messages" data-view="messages" hidden>
       <div class="section-heading"><div><div class="eyebrow">COLLABORATION SPACE</div><h2>Keep your team <span class="gradient-text">in sync.</span></h2><p class="muted">Start one-to-one chats or create a group room for your project team.</p></div><button class="btn btn-primary" id="newGroupBtn">＋ New group</button></div>
-      <div class="message-view-tabs" role="tablist" aria-label="Messages workspace views">
-        <button class="active" id="messagesViewTab" type="button" role="tab" aria-selected="true" data-message-view="chats">Messages</button>
-        <button id="leaderboardViewTab" type="button" role="tab" aria-selected="false" data-message-view="leaderboard">Leaderboard <span>NEW</span></button>
-      </div>
       <div class="chat-workspace whatsapp-shell" id="chatWorkspacePanel">
         <aside class="chat-sidebar"><div class="chat-sidebar-head"><div><b>Chats</b><small>Private conversations</small></div><span id="conversationCount" class="conversation-count">0</span><div class="chat-sidebar-tools"><button class="chat-tool" id="newDirectChatBtn" type="button" title="Browse all builders" aria-label="Browse all builders">＋</button><button class="chat-tool" id="chatMenuBtn" type="button" title="Chat options">•••</button></div></div>
           <div class="chat-filter-tabs" role="tablist"><button class="active" data-chat-filter="all" type="button">All</button><button data-chat-filter="unread" type="button">Unread</button><button data-chat-filter="groups" type="button">Groups</button><button data-chat-filter="archived" type="button">Archived</button></div>
@@ -361,7 +360,11 @@
           </div>
         </section>
       </div>
-      <section class="leaderboard-panel" id="leaderboardPanel" hidden aria-labelledby="leaderboardTitle">
+    </section>
+
+    <section class="section wrap leaderboard-page" id="leaderboardPage" data-view="leaderboard" hidden>
+      <div class="leaderboard-page-intro"><div><div class="eyebrow">BUILDER RANKINGS</div><h1>Recognition for <span class="gradient-text">real progress.</span></h1><p class="muted">Discover the builders moving the community forward. Explore rankings across projects, community contributions and hackathon achievements.</p></div><div class="leaderboard-intro-mark" aria-hidden="true"><span>01</span><i></i><b></b></div></div>
+      <section class="leaderboard-panel" id="leaderboardPanel" aria-labelledby="leaderboardTitle">
         <div class="leaderboard-heading"><div><div class="eyebrow">BUILDER LEADERBOARD</div><h3 id="leaderboardTitle">Progress that moves the community forward.</h3><p>Category rankings based on builds, community contributions and hackathon achievements.</p></div><span class="leaderboard-period">ALL-TIME POINTS</span></div>
         <div class="leaderboard-categories" id="leaderboardCategories" role="group" aria-label="Leaderboard category">
           <button class="active" type="button" data-leaderboard-category="all">Overall</button><button type="button" data-leaderboard-category="builds">Builds</button><button type="button" data-leaderboard-category="community">Community</button><button type="button" data-leaderboard-category="hackathons">Hackathons</button>

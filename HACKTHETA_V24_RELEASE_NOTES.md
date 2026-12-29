@@ -25,3 +25,12 @@ The full WhatsApp-style roadmap is not complete in this release. Advanced read/d
 ## Local verification
 
 Run `npm run check` and `npm test` from the project root. For UI verification, sign in with a test account, open Explore while signed out and signed in, switch Messages / Leaderboard, and test follower visibility from a second account.
+
+## Follow-up update: Explore loader and standalone leaderboard
+
+- Added animated, readable Explore loading stages: connecting to sources, collecting listings, and preparing search and filters. The loader uses real batch progress where available, does not fabricate a percentage, and respects `prefers-reduced-motion`.
+- Improved complete-index retrieval throughput from 100 to 200 records per range page and set the supported bounded concurrency to 5. Cached complete indexes still open immediately; actual speed remains dependent on Supabase latency, catalogue size and network conditions.
+- Moved Leaderboard out of Messages into its own authenticated `/leaderboard` route, linked from the More navigation menu. Messages now contains only messaging UI.
+- Added tests for the loader presentation and standalone leaderboard route.
+
+Latest local verification: `npm test` — 127/127 passing; `npm run check` — 55 JavaScript files syntax-checked, 9/12 Vercel API function slots.
