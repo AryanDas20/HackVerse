@@ -20,14 +20,20 @@ const extract = (source, start, end) => {
   return source.slice(from, to < 0 ? source.length : to);
 };
 
-test("opportunity loading fetches the complete public index before enabling filters", () => {
+test("opportunity loading reveals a small first batch immediately and fills the full index in the background", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   assert.match(loadEvents, /getAllDocs\(query\(/);
   assert.doesNotMatch(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /pageSize:\s*1000/);
+  assert.match(loadEvents, /pageSize:\s*200/);
   assert.match(loadEvents, /concurrency:\s*5/);
-  assert.match(loadEvents, /onBatch:\s*\(_batchSnapshot, progress\)/);
+  assert.match(loadEvents, /onBatch:\s*\(batchSnapshot, progress\)/);
+  assert.match(loadEvents, /pageSize:\s*200/);
+  assert.match(loadEvents, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /opportunityIndexReady = true/);
+  assert.match(loadEvents, /setExploreLoading\("ready"\)/);
+  assert.match(loadEvents, /loading more in the background/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
   assert.match(appJs, /const OPPORTUNITY_BATCH_SIZE = 24/);
@@ -36,15 +42,17 @@ test("opportunity loading fetches the complete public index before enabling filt
   assert.doesNotMatch(loadEvents, /limit\(pageSize\)/);
 });
 
-test("the data layer reads complete indexes in stable bounded parallel range batches", () => {
+test("the data layer reveals its first page and reads remaining indexes in bounded parallel ranges without exact counts", () => {
   const getAllDocs = extract(dataLayer, "export async function getAllDocs(", "\nexport async function getDoc(");
-  assert.match(getAllDocs, /count:\s*"exact"/);
+  assert.doesNotMatch(getAllDocs, /count:\s*"exact"/);
   assert.match(getAllDocs, /\.range\(offset, offset \+ safePageSize - 1\)/);
   assert.match(getAllDocs, /safeConcurrency = Math\.max\(1, Math\.min\(5/);
   assert.match(getAllDocs, /await Promise\.all\(/);
   assert.match(getAllDocs, /\.order\("doc_id", \{ ascending: true \}\)/);
   assert.match(getAllDocs, /onProgress\?\./);
   assert.match(getAllDocs, /onBatch\?\./);
+  assert.match(getAllDocs, /first\.rows\.length < safePageSize/);
+  assert.match(getAllDocs, /page\.rows\.length < safePageSize/);
   assert.match(getAllDocs, /return makeSnapshot\(rows\)/);
 });
 
@@ -67,7 +75,7 @@ test("background index refresh preserves the current visible batch", () => {
   assert.match(display, /visibleCount = OPPORTUNITY_BATCH_SIZE/);
   assert.match(display, /Math\.max\(OPPORTUNITY_BATCH_SIZE, Number\(visibleCount\)/);
   assert.match(loadEvents, /const visibleBeforeLoad = events\.length \? Math\.max\(OPPORTUNITY_BATCH_SIZE, allEventsVisible\)/);
-  assert.match(loadEvents, /displayOpportunityRecords\(records, \{ visibleCount: visibleBeforeLoad \}\)/);
+  assert.match(loadEvents, /displayOpportunityRecords\(records, \{ visibleCount: Math\.max\(visibleBeforeLoad, allEventsVisible\) \}\)/);
 });
 
 test("directory counts and the selected opportunity type remain visible after filtering", () => {
@@ -154,7 +162,7 @@ test("home capability overview uses a restrained editorial layout and persistent
   assert.match(polishCss, /@media\s*\(prefers-reduced-motion:reduce\)/);
 });
 
-test("homepage opportunity story replaces preview cards; Explore is public and waits for the complete index", () => {
+test("homepage opportunity story replaces preview cards; Explore is public and opens after its first batch", () => {
   const access = extract(appJs, "function updateEventAccessUI()", "\nfunction canonicalOpportunityUrl");
   const loader = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const details = extract(appJs, "function viewEvent(", "\nasync function loadSaved");
@@ -169,6 +177,8 @@ test("homepage opportunity story replaces preview cards; Explore is public and w
   assert.match(html, /id="retryExploreLoad"/);
   assert.match(loader, /setExploreLoading\("loading"/);
   assert.match(loader, /setExploreLoading\("ready"/);
+  assert.match(loader, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loader, /opportunityIndexReady = true/);
   assert.match(route, /const requiresMember = !\["home", "opportunities"\]\.includes\(view\)/);
   assert.match(appJs, /opportunity-loading-orbit/);
   assert.match(appJs, /opportunity-kyzept-mark/);
@@ -205,7 +215,8 @@ test("background index batches remain active and the share card cannot shrink ou
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const shareCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
   assert.match(loadEvents, /onBatch:[\s\S]*?exploreLoaderCount/);
-  assert.doesNotMatch(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /Math\.max\(visibleBeforeLoad, allEventsVisible\)/);
   assert.ok(shareCss.includes(".share-action-modal .share-opportunity-card { flex:0 0 auto;"));
   assert.match(shareCss, /share-card-brand>img/);
   assert.match(appJs, /share-card-brand"><img src=\"\/kyzept-ai-logo-white\.png\"/);
@@ -239,8 +250,14 @@ test("v24 ordered Supabase migrations and public leaderboard RPC are included", 
 test("Explore loading has animated status copy and a reduced-motion fallback", () => {
   assert.match(html, /explore-loader-steps/);
   assert.match(html, /exploreLoadingNote/);
+  assert.match(html, /explore-ai-workspace\.webp/);
+  assert.match(html, /explore-ai-collaboration\.webp/);
   assert.match(professionalCss, /@keyframes hv-step-glow/);
+  assert.match(professionalCss, /hv-explore-image-drift/);
+  assert.match(professionalCss, /hv-explore-art-swap/);
   assert.match(professionalCss, /prefers-reduced-motion:reduce/);
+  assert.ok(fs.existsSync(path.join(__dirname, "../public/assets/explore-ai-workspace.webp")));
+  assert.ok(fs.existsSync(path.join(__dirname, "../public/assets/explore-ai-collaboration.webp")));
 });
 
 test("leaderboard is a standalone authenticated route, not a Messages tab", () => {

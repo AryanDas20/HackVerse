@@ -270,3 +270,32 @@ body:not(.light) .public-profile-stat-button:hover b { color:#B9D1BE; }
 @keyframes hv-live-pulse { 50% { opacity:.55; transform:scale(.82); } }
 @media (max-width:760px) { .explore-loading-screen { top:64px; padding:26px 20px 54px; } .explore-loader-topline,.explore-loader-bottom { left:18px; right:18px; font-size:9px; } .explore-loader-content { gap:14px; } .explore-loader-progressline { font-size:8px; } .explore-loader-steps { gap:6px; } .explore-loader-steps span { padding:8px 10px; font-size:8px; } }
 @media (prefers-reduced-motion:reduce) { .explore-scene,.explore-loader-mark .loader-ring,.explore-loader-track i,.explore-loader-live i { animation:none!important; } .explore-scene-one { opacity:.65; } }
+
+
+/* v24.3 Explore: locally optimised AI coding artwork and first-batch fast reveal. */
+.explore-cinematic-backdrop { background:#14251d; }
+.explore-backdrop-image { position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:cover; object-position:center 48%; will-change:opacity,transform; }
+.explore-backdrop-primary { z-index:0; opacity:.92; animation:hv-explore-image-drift 24s ease-in-out infinite alternate; }
+.explore-backdrop-secondary { z-index:0; opacity:0; object-position:38% center; animation:hv-explore-art-swap 26s ease-in-out infinite; }
+.explore-cinematic-backdrop::before { z-index:1; opacity:.34; background:linear-gradient(120deg,rgba(11,28,20,.35),rgba(18,42,30,.05) 60%,rgba(15,28,22,.2)); }
+.explore-scene { z-index:2; opacity:0; mix-blend-mode:soft-light; }
+.explore-cinematic-grain { z-index:3; opacity:.055; }
+.explore-loading-screen::after { background:linear-gradient(90deg,rgba(9,22,16,.83),rgba(9,22,16,.59) 48%,rgba(9,22,16,.20)),linear-gradient(0deg,rgba(9,22,16,.48),transparent 42%,rgba(9,22,16,.18)); }
+.explore-loader-content { position:relative; z-index:1; width:min(980px,100%); gap:clamp(14px,2.2vh,22px); }
+.explore-loading-screen h1 { max-width:980px; font-size:clamp(48px,8vw,100px); }
+.explore-loading-screen p { max-width:700px; }
+.explore-loader-track { height:7px; }
+.explore-loader-track i { animation-duration:.72s; }
+.explore-loader-count { font-variant-numeric:tabular-nums; }
+@keyframes hv-explore-image-drift { 0% { transform:scale(1.015) translate3d(0,0,0); } 100% { transform:scale(1.09) translate3d(-1.4%,-.8%,0); } }
+@keyframes hv-explore-art-swap { 0%,34% { opacity:0; transform:scale(1.04); } 44%,73% { opacity:.72; transform:scale(1.01); } 84%,100% { opacity:0; transform:scale(1.04); } }
+@media (max-width:760px) {
+  .explore-backdrop-primary { object-position:58% center; }
+  .explore-backdrop-secondary { object-position:34% center; }
+  .explore-loading-screen h1 { font-size:clamp(40px,11vw,64px); }
+  .explore-loading-screen::after { background:linear-gradient(90deg,rgba(9,22,16,.82),rgba(9,22,16,.57)),linear-gradient(0deg,rgba(9,22,16,.46),transparent 50%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .explore-backdrop-primary,.explore-backdrop-secondary { animation:none!important; }
+  .explore-backdrop-secondary { display:none; }
+}

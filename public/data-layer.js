@@ -274,18 +274,22 @@ export async function getDocs(target) {
  * Use for client-side catalogues that must support instant local search/filtering;
  * keep normal feeds on getDocs() so their network and memory use stay bounded.
  */
-export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onProgress, onBatch } = {}) {
+export async function getAllDocs(target, { pageSize = 200, concurrency = 5, onProgress, onBatch } = {}) {
   const collectionRef = target?.__kind === "query" ? target.collectionRef : target;
   const constraints = target?.__kind === "query" ? target.constraints : [];
   if (!collectionRef?.path) throw new Error("A collection is required to load the full index.");
   if (!isPublicHackathonCollection(collectionRef)) await requireSession();
 
-  const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 500)));
-  const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 3)));
+  // Keep the first response deliberately small so Explore can become useful fast.
+  // Skip heavyweight exact row counting: it can cost more than returning the first
+  // page. We discover the end by reading ordered range pages
+  // until the first short page, retaining complete-index semantics.
+  const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 200)));
+  const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 5)));
   const columns = "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
   const safeField = field => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(field)) ? String(field) : null;
-  const buildPage = async (offset, includeCount = false) => {
-    let request = supabaseClient.from("documents").select(columns, includeCount ? { count: "exact" } : undefined)
+  const buildPage = async offset => {
+    let request = supabaseClient.from("documents").select(columns)
       .eq("collection_path", collectionRef.path);
     for (const constraint of constraints.filter(item => item.type === "where")) {
       const field = safeField(constraint.field);
@@ -311,39 +315,35 @@ export async function getAllDocs(target, { pageSize = 500, concurrency = 3, onPr
       else if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
     }
     request = request.order("doc_id", { ascending: true }).range(offset, offset + safePageSize - 1);
-    const { data, error, count } = await request;
+    const { data, error } = await request;
     if (error) throw error;
-    return { rows: (data || []).map(row => ({ ...row, data: row.data || {} })), count };
+    return { rows: (data || []).map(row => ({ ...row, data: row.data || {} })) };
   };
 
-  const first = await buildPage(0, true);
-  const rows = [...first.rows];
-  const total = Number.isFinite(first.count) ? first.count : null;
-  try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total }); } catch {}
-  try { onProgress?.(rows.length, total); } catch {}
+  const rows = [];
+  const first = await buildPage(0);
+  rows.push(...first.rows);
+  try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null, initial: true }); } catch {}
+  try { onProgress?.(rows.length, null); } catch {}
 
-  if (total !== null) {
-    const offsets = [];
-    for (let offset = safePageSize; offset < total; offset += safePageSize) offsets.push(offset);
-    for (let index = 0; index < offsets.length; index += safeConcurrency) {
-      const batch = await Promise.all(offsets.slice(index, index + safeConcurrency).map(offset => buildPage(offset)));
-      for (const page of batch) rows.push(...page.rows);
-      try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total }); } catch {}
-      try { onProgress?.(rows.length, total); } catch {}
-    }
-  } else {
-    let offset = safePageSize;
-    let lastSize = first.rows.length;
-    while (lastSize === safePageSize) {
-      const page = await buildPage(offset);
+  let offset = safePageSize;
+  let reachedEnd = first.rows.length < safePageSize;
+  while (!reachedEnd) {
+    const offsets = Array.from({ length: safeConcurrency }, (_, index) => offset + index * safePageSize);
+    const pages = await Promise.all(offsets.map(buildPage));
+    let pagesRead = 0;
+    for (const page of pages) {
+      pagesRead += 1;
+      if (!page.rows.length) { reachedEnd = true; break; }
       rows.push(...page.rows);
-      lastSize = page.rows.length;
-      offset += safePageSize;
-      try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null }); } catch {}
-      try { onProgress?.(rows.length, null); } catch {}
+      if (page.rows.length < safePageSize) { reachedEnd = true; break; }
     }
+    offset += pagesRead * safePageSize;
+    try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null, initial: false }); } catch {}
+    try { onProgress?.(rows.length, null); } catch {}
   }
-  try { onProgress?.(rows.length, total ?? rows.length); } catch {}
+
+  try { onProgress?.(rows.length, rows.length); } catch {}
   return makeSnapshot(rows);
 }
 

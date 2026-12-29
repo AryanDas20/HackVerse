@@ -1465,6 +1465,10 @@ function setExploreLoading(mode, status = "Preparing your opportunity index", de
   exploreLoadingMode = mode;
   const layer = $("#exploreLoadingScreen"), content = $("#opportunitiesContent"), title = $("#exploreLoadingStatus"), copy = $("#exploreLoadingDetail"), retry = $("#retryExploreLoad");
   if (!layer || !content) return;
+  if (mode === "loading" && currentRouteName() === "opportunities") {
+    const artwork = $$(".explore-backdrop-image");
+    artwork.forEach(image => { image.loading = "eager"; image.fetchPriority = "high"; });
+  }
   const ready = mode === "ready";
   layer.hidden = ready;
   content.hidden = !ready;
@@ -1647,8 +1651,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
   }
   updateEventAccessUI();
   const visibleBeforeLoad = events.length ? Math.max(OPPORTUNITY_BATCH_SIZE, allEventsVisible) : OPPORTUNITY_BATCH_SIZE;
-  let cached = null;
-  if (!forceRefresh) cached = readOpportunityCache({ allowStale: true });
+  let cached = readOpportunityCache({ allowStale: true });
+  if (forceRefresh && !cached && events.length) cached = { records: events, stale: true };
   // Do not let an empty or fully expired cache suppress the first live batch.
   // v4 also invalidates v23.4 caches that were created with the old strict
   // visibility filter and could therefore be incomplete.
@@ -1670,6 +1674,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
   }
 
   eventsLoadInProgress = true;
+  let firstBatchRendered = Boolean(cached);
+  let catalogueComplete = Boolean(cached);
   const hint = $("#allOpportunityHint");
   const loadedNumber = $("#opportunityLoadedNumber");
   if (hint && !cached) hint.textContent = "Loading the complete opportunity universe… Explore opens when the full public index is ready.";
@@ -1680,34 +1686,45 @@ async function loadEvents({ forceRefresh = false } = {}) {
       collection(db, "hackathons"),
       orderBy("__createdAt", "desc")
     ), {
-      // Small first batch renders the homepage preview quickly. Remaining
-      // catalogue pages are fetched concurrently without blocking the preview.
-      pageSize: 1000,
+      // Reveal the first small batch immediately; remaining ranges continue in
+      // the background and progressively extend this same ordered directory.
+      pageSize: 200,
       concurrency: 5,
-      onBatch: (_batchSnapshot, progress) => {
+      onBatch: (batchSnapshot, progress) => {
         if (cached) return;
+        const batchRecords = (batchSnapshot.docs || []).map(docSnap => {
+          const data = docSnap.data();
+          return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
+        });
+        displayOpportunityRecords(batchRecords, { visibleCount: Math.max(visibleBeforeLoad, allEventsVisible) });
         const loaded = Number(progress.loaded || 0).toLocaleString();
-        if (loadedNumber) loadedNumber.textContent = loaded;
+        if (loadedNumber) loadedNumber.textContent = events.length.toLocaleString();
         const counter = $("#exploreLoaderCount");
-        if (counter) counter.textContent = `${loaded} RECORDS RECEIVED`;
-        setExploreLoading("loading", "Finding your next opportunity", `Scanning the public catalogue and preparing one complete directory. ${loaded} listings received so far.`);
+        if (counter) counter.textContent = `${loaded} READY · MORE IN BACKGROUND`;
+        if (!firstBatchRendered) {
+          firstBatchRendered = true;
+          opportunityIndexReady = true;
+          setExploreLoading("ready");
+          setOpportunityFiltersBusy(false);
+        }
+        if (hint) hint.textContent = `Showing ${events.length.toLocaleString()} opportunities · loading more in the background. Search and filters are ready; the directory will keep expanding. `;
+        updateOpportunityPager();
       },
       onProgress: (loaded, total) => {
         if (cached) return;
         const formattedLoaded = Number(loaded || 0).toLocaleString();
-        const formattedTotal = Number.isFinite(total) ? Number(total).toLocaleString() : "…";
-        if (loadedNumber) loadedNumber.textContent = formattedLoaded;
+        if (loadedNumber) loadedNumber.textContent = events.length.toLocaleString();
         const counter = $("#exploreLoaderCount");
-        if (counter) counter.textContent = `${formattedLoaded} / ${formattedTotal} RECORDS`;
-        setExploreLoading("loading", "Finding your next opportunity", `${formattedLoaded} of ${formattedTotal} listings received. Preparing the complete directory now.`);
-        if (hint) hint.textContent = `Indexing public opportunities · ${formattedLoaded} of ${formattedTotal} records loaded…`;
+        if (counter) counter.textContent = `${formattedLoaded} RECORDS READY`;
+        if (hint && firstBatchRendered) hint.textContent = `Showing ${events.length.toLocaleString()} opportunities · preparing more in the background.`;
       }
     });
     const records = (snapshot.docs || []).map(docSnap => {
       const data = docSnap.data();
       return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
     });
-    displayOpportunityRecords(records, { visibleCount: visibleBeforeLoad });
+    displayOpportunityRecords(records, { visibleCount: Math.max(visibleBeforeLoad, allEventsVisible) });
+    catalogueComplete = true;
     opportunityIndexReady = true;
     setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
@@ -1723,18 +1740,28 @@ async function loadEvents({ forceRefresh = false } = {}) {
       setOpportunityFiltersBusy(false);
       if (hint) hint.textContent = `Showing the last complete local index · ${events.length.toLocaleString()} active opportunities. Live refresh failed.`;
       toast("Live refresh failed. Your last complete opportunity index is available offline.");
+    } else if (opportunityIndexReady && events.length) {
+      setExploreLoading("ready");
+      setOpportunityFiltersBusy(false);
+      if (hint) hint.textContent = `Showing ${events.length.toLocaleString()} loaded opportunities. The live catalogue refresh stopped early; retry to continue loading more.`;
+      toast("Some opportunities loaded, but the remaining directory could not be fetched. You can still browse the results shown.");
     } else {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
-      setExploreLoading("error", "We couldn't finish loading the directory", events.length
-        ? `${events.length.toLocaleString()} records arrived, but the full catalogue could not be confirmed. Check the public-read policy and try again.`
-        : "Check your connection and the Supabase public catalogue permissions, then retry. No incomplete directory will be presented as the full index.");
-      if (hint) hint.textContent = "The full public catalogue could not be loaded. Retry after checking the connection and public-read policy.";
+      setExploreLoading("error", "We couldn't connect to the opportunity directory", "Check your connection and the Supabase public catalogue permissions, then retry.");
+      if (hint) hint.textContent = "The public opportunity directory could not be loaded. Retry after checking the connection and public-read policy.";
     }
   } finally {
     eventsLoadInProgress = false;
     lastOpportunityRefreshAt = Date.now();
-    if (opportunityIndexReady) { setOpportunityFiltersBusy(false); setExploreLoading("ready"); renderEvents(); }
+    if (opportunityIndexReady) {
+      setOpportunityFiltersBusy(false);
+      setExploreLoading("ready");
+      if (hint) hint.textContent = catalogueComplete
+        ? `Complete local index · ${events.length.toLocaleString()} active opportunities. Search and filters now run locally.`
+        : `Showing ${events.length.toLocaleString()} loaded opportunities. Some additional listings may not have arrived; retry to continue loading.`;
+      renderEvents();
+    }
     updateOpportunityPager();
   }
 }
