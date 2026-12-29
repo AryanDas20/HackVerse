@@ -25,9 +25,9 @@ test("opportunity loading fetches the complete public index before enabling filt
   assert.match(loadEvents, /getAllDocs\(query\(/);
   assert.doesNotMatch(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /pageSize:\s*200/);
+  assert.match(loadEvents, /pageSize:\s*1000/);
   assert.match(loadEvents, /concurrency:\s*5/);
-  assert.match(loadEvents, /onBatch:\s*\(batchSnapshot, progress\)/);
+  assert.match(loadEvents, /onBatch:\s*\(_batchSnapshot, progress\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
   assert.match(appJs, /const OPPORTUNITY_BATCH_SIZE = 24/);
@@ -204,7 +204,8 @@ test("legacy records without visibility are included but explicitly private reco
 test("background index batches remain active and the share card cannot shrink out of view", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const shareCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
-  assert.match(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /onBatch:[\s\S]*?exploreLoaderCount/);
+  assert.doesNotMatch(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
   assert.ok(shareCss.includes(".share-action-modal .share-opportunity-card { flex:0 0 auto;"));
   assert.match(shareCss, /share-card-brand>img/);
   assert.match(appJs, /share-card-brand"><img src=\"\/kyzept-ai-logo-white\.png\"/);

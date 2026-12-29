@@ -1473,7 +1473,20 @@ function setExploreLoading(mode, status = "Preparing your opportunity index", de
   if (retry) retry.hidden = mode !== "error";
   layer.classList.toggle("is-error", mode === "error");
   layer.classList.toggle("is-loading", mode === "loading");
+  const progress = $("#exploreLoaderProgress");
+  if (progress) progress.textContent = mode === "error" ? "CONNECTION NEEDS ATTENTION" : mode === "ready" ? "DIRECTORY READY" : "SCANNING THE DIRECTORY";
 }
+
+// A lightweight live clock gives the Explore loading scene a changing, cinematic detail.
+let exploreClockTimer = null;
+function startExploreLoaderClock() {
+  const clock = $("#exploreLoaderClock");
+  if (!clock || exploreClockTimer) return;
+  const update = () => { const now = new Date(); clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
+  update();
+  exploreClockTimer = window.setInterval(update, 1000);
+}
+startExploreLoaderClock();
 
 function updateEventAccessUI() {
   // Public opportunity discovery is intentionally available before sign-in.
@@ -1552,12 +1565,13 @@ function deduplicateVisibleOpportunities(records) {
 
 const OPPORTUNITY_CACHE_KEY = "hacktheta-opportunities-cache-v4-public";
 const OPPORTUNITY_CACHE_TTL = 10 * 60 * 1000;
-function readOpportunityCache() {
+function readOpportunityCache({ allowStale = false } = {}) {
   try {
     const cached = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null");
     if (!cached?.complete || !Array.isArray(cached.records) || !Number.isFinite(cached.savedAt)) return null;
-    if (Date.now() - cached.savedAt >= OPPORTUNITY_CACHE_TTL) return null;
-    return cached.records;
+    const age = Date.now() - cached.savedAt;
+    if (age < 0 || (allowStale ? age > 7 * 24 * 60 * 60 * 1000 : age >= OPPORTUNITY_CACHE_TTL)) return null;
+    return { records: cached.records, stale: age >= OPPORTUNITY_CACHE_TTL };
   } catch { return null; }
 }
 function writeOpportunityCache(records) {
@@ -1634,18 +1648,18 @@ async function loadEvents({ forceRefresh = false } = {}) {
   updateEventAccessUI();
   const visibleBeforeLoad = events.length ? Math.max(OPPORTUNITY_BATCH_SIZE, allEventsVisible) : OPPORTUNITY_BATCH_SIZE;
   let cached = null;
-  if (!forceRefresh) cached = readOpportunityCache();
+  if (!forceRefresh) cached = readOpportunityCache({ allowStale: true });
   // Do not let an empty or fully expired cache suppress the first live batch.
   // v4 also invalidates v23.4 caches that were created with the old strict
   // visibility filter and could therefore be incomplete.
-  if (cached && !cached.some(event => isPublicOpportunity(event) && isActiveOpportunity(event))) cached = null;
+  if (cached && !cached.records.some(event => isPublicOpportunity(event) && isActiveOpportunity(event))) cached = null;
   if (cached) {
     opportunityIndexReady = true;
     setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
-    displayOpportunityRecords(cached, { visibleCount: visibleBeforeLoad });
+    displayOpportunityRecords(cached.records, { visibleCount: visibleBeforeLoad });
     const hint = $("#allOpportunityHint");
-    if (hint) hint.textContent = `Complete local index · ${events.length.toLocaleString()} active opportunities. Filters and search run instantly on this list.`;
+    if (hint) hint.textContent = `${cached.stale ? "Saved index · refreshing in background" : "Complete local index"} · ${events.length.toLocaleString()} active opportunities. Search and filters are available immediately.`;
   } else {
     opportunityIndexReady = false;
     setExploreLoading("loading", "Finding fresh opportunities", "Reading the public catalogue, removing duplicates and preparing search filters.");
@@ -1668,25 +1682,24 @@ async function loadEvents({ forceRefresh = false } = {}) {
     ), {
       // Small first batch renders the homepage preview quickly. Remaining
       // catalogue pages are fetched concurrently without blocking the preview.
-      pageSize: 200,
+      pageSize: 1000,
       concurrency: 5,
-      onBatch: (batchSnapshot, progress) => {
+      onBatch: (_batchSnapshot, progress) => {
         if (cached) return;
-        const batchRecords = (batchSnapshot.docs || []).map(docSnap => {
-          const data = docSnap.data();
-          return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
-        });
-        displayOpportunityRecords(batchRecords, { visibleCount: visibleBeforeLoad });
-        setExploreLoading("loading", "Collecting public opportunities", `${Number(progress.loaded || 0).toLocaleString()} records fetched so far. The directory opens after the complete index is ready.`);
-        if (hint) hint.textContent = `Loading the complete index · ${events.length.toLocaleString()} active opportunities found so far.`;
-        if (loadedNumber) loadedNumber.textContent = Number(progress.loaded || 0).toLocaleString();
+        const loaded = Number(progress.loaded || 0).toLocaleString();
+        if (loadedNumber) loadedNumber.textContent = loaded;
+        const counter = $("#exploreLoaderCount");
+        if (counter) counter.textContent = `${loaded} RECORDS RECEIVED`;
+        setExploreLoading("loading", "Finding your next opportunity", `Scanning the public catalogue and preparing one complete directory. ${loaded} listings received so far.`);
       },
       onProgress: (loaded, total) => {
         if (cached) return;
         const formattedLoaded = Number(loaded || 0).toLocaleString();
         const formattedTotal = Number.isFinite(total) ? Number(total).toLocaleString() : "…";
         if (loadedNumber) loadedNumber.textContent = formattedLoaded;
-        setExploreLoading("loading", "Organising the opportunity index", `${formattedLoaded} of ${formattedTotal} records loaded. Search and filters will unlock when the full index is ready.`);
+        const counter = $("#exploreLoaderCount");
+        if (counter) counter.textContent = `${formattedLoaded} / ${formattedTotal} RECORDS`;
+        setExploreLoading("loading", "Finding your next opportunity", `${formattedLoaded} of ${formattedTotal} listings received. Preparing the complete directory now.`);
         if (hint) hint.textContent = `Indexing public opportunities · ${formattedLoaded} of ${formattedTotal} records loaded…`;
       }
     });
