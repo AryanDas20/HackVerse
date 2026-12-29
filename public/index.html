@@ -201,8 +201,10 @@
     <section class="section wrap opportunity-page" id="opportunitiesPage" data-view="opportunities" hidden>
       <div class="explore-loading-screen" id="exploreLoadingScreen" role="status" aria-live="polite">
         <div class="explore-cinematic-backdrop" aria-hidden="true">
-          <img class="explore-backdrop-image explore-backdrop-primary" src="/assets/explore-ai-workspace.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
-          <img class="explore-backdrop-image explore-backdrop-secondary" src="/assets/explore-ai-collaboration.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="explore-backdrop-image is-active" data-explore-scene="0" src="/assets/explore-ai-workspace.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="explore-backdrop-image" data-explore-scene="1" src="/assets/explore-ai-collaboration.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="explore-backdrop-image" data-explore-scene="2" src="/assets/explore-ai-city-night.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="explore-backdrop-image" data-explore-scene="3" src="/assets/explore-ai-neural-lab.webp" alt="" loading="lazy" decoding="async" fetchpriority="low">
           <span class="explore-scene explore-scene-one"></span><span class="explore-scene explore-scene-two"></span><span class="explore-scene explore-scene-three"></span><span class="explore-cinematic-grain"></span>
         </div>
         <div class="explore-loader-topline"><span>HACKTHETA / OPPORTUNITY RADAR</span><time id="exploreLoaderClock">--:--:--</time></div>
@@ -210,9 +212,13 @@
           <div class="explore-loader-mark" aria-hidden="true"><span class="loader-ring loader-ring-a"></span><span class="loader-ring loader-ring-b"></span><span class="loader-ring loader-ring-c"></span><span class="loader-core"><svg viewBox="0 0 48 48"><path d="M7 25h10l5-12 8 23 5-11h6"/></svg></span></div>
           <div class="eyebrow">HACKATHONS · INTERNSHIPS · COURSES · BUILDER PROGRAMMES</div>
           <h1 id="exploreLoadingStatus">Discover your next big opportunity.</h1>
-          <p id="exploreLoadingDetail">Your first opportunities appear as soon as they are ready. The rest of the directory keeps loading in the background.</p>
-          <div class="explore-loader-track" aria-hidden="true"><i></i></div>
-          <div class="explore-loader-progressline"><strong id="exploreLoaderProgress">SCANNING THE DIRECTORY</strong><span id="exploreLoaderCount">LIVE INDEX · READYING</span></div>
+          <p id="exploreLoadingDetail">Loading and organising the complete opportunity directory. Explore opens when every batch is ready.</p>
+          <div class="explore-loader-metrics" aria-live="polite">
+            <div class="explore-loader-metric explore-loader-metric-percent"><strong id="exploreLoaderPercent">0%</strong><span>OF OPPORTUNITIES LOADED</span></div>
+            <div class="explore-loader-metric explore-loader-metric-eta"><strong id="exploreLoaderEta">Calculating…</strong><span>ESTIMATED TIME LEFT</span></div>
+          </div>
+          <div class="explore-loader-track" id="exploreLoaderTrack" role="progressbar" aria-label="Opportunity directory loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="exploreLoaderBar"></i></div>
+          <div class="explore-loader-progressline"><strong id="exploreLoaderProgress">ESTIMATING INDEX PROGRESS</strong><span id="exploreLoaderCount">0 OPPORTUNITIES LOADED</span></div>
           <div class="explore-loader-steps" aria-label="Loading tasks"><span class="is-active">01 / CONNECT</span><span>02 / DISCOVER</span><span>03 / ORGANISE</span></div>
           <p class="explore-loader-note" id="exploreLoadingNote">Dream bigger. Find your people. Build what comes next.</p>
           <button class="btn btn-primary" type="button" id="retryExploreLoad" hidden>Try loading again ↻</button>

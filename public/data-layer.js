@@ -274,18 +274,18 @@ export async function getDocs(target) {
  * Use for client-side catalogues that must support instant local search/filtering;
  * keep normal feeds on getDocs() so their network and memory use stay bounded.
  */
-export async function getAllDocs(target, { pageSize = 200, concurrency = 5, onProgress, onBatch } = {}) {
+export async function getAllDocs(target, { pageSize = 1000, concurrency = 5, onProgress } = {}) {
   const collectionRef = target?.__kind === "query" ? target.collectionRef : target;
   const constraints = target?.__kind === "query" ? target.constraints : [];
   if (!collectionRef?.path) throw new Error("A collection is required to load the full index.");
   if (!isPublicHackathonCollection(collectionRef)) await requireSession();
 
-  // Keep the first response deliberately small so Explore can become useful fast.
-  // Skip heavyweight exact row counting: it can cost more than returning the first
-  // page. We discover the end by reading ordered range pages
-  // until the first short page, retaining complete-index semantics.
-  const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 200)));
+  // Large range pages and parallel page waves reduce round trips. A planner
+  // count is requested in parallel (not an exact COUNT scan) solely to drive
+  // the loader's clearly-labelled progress/ETA estimate.
+  const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 1000)));
   const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 5)));
+  const startedAt = Date.now();
   const columns = "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
   const safeField = field => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(field)) ? String(field) : null;
   const buildPage = async offset => {
@@ -321,15 +321,60 @@ export async function getAllDocs(target, { pageSize = 200, concurrency = 5, onPr
   };
 
   const rows = [];
+  let estimatedTotal = null;
+  let pagesLoaded = 0;
+  let finished = false;
+  let morePagesLikely = false;
+  const reportProgress = (done = false, hasMore = morePagesLikely) => {
+    if (!done && hasMore && estimatedTotal != null && rows.length >= estimatedTotal) {
+      // Planner statistics can lag. Expand the estimate rather than showing a
+      // misleading 99% while more complete 1,000-row waves are still arriving.
+      estimatedTotal = rows.length + safePageSize * safeConcurrency;
+    }
+    try {
+      onProgress?.(rows.length, done ? rows.length : estimatedTotal, {
+        done,
+        estimatedTotal,
+        pagesLoaded,
+        pageSize: safePageSize,
+        concurrency: safeConcurrency,
+        elapsedMs: Date.now() - startedAt,
+        estimateSource: estimatedTotal == null ? "unknown" : "postgres-planner"
+      });
+    } catch {}
+  };
+
+  // Planned count uses planner statistics and runs alongside the first data page.
+  // It is only an estimate; final progress is always corrected to 100% on EOF.
+  const estimatePromise = supabaseClient.from("documents")
+    .select("doc_id", { count: "planned", head: true })
+    .eq("collection_path", collectionRef.path)
+    .then(({ count, error }) => {
+      if (error || !Number.isFinite(count)) return null;
+      estimatedTotal = Math.max(rows.length, Number(count));
+      if (!finished) reportProgress(false, morePagesLikely);
+      return estimatedTotal;
+    })
+    .catch(() => null);
+
   const first = await buildPage(0);
   rows.push(...first.rows);
-  try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null, initial: true }); } catch {}
-  try { onProgress?.(rows.length, null); } catch {}
+  pagesLoaded = 1;
+  morePagesLikely = first.rows.length === safePageSize;
+  reportProgress(false, morePagesLikely);
 
   let offset = safePageSize;
   let reachedEnd = first.rows.length < safePageSize;
   while (!reachedEnd) {
-    const offsets = Array.from({ length: safeConcurrency }, (_, index) => offset + index * safePageSize);
+    const estimatedRemainingPages = estimatedTotal == null
+      ? safeConcurrency
+      : Math.ceil(Math.max(0, estimatedTotal - offset) / safePageSize);
+    // Even when the estimate says the index is complete, read one final page
+    // to confirm EOF; planner estimates can be lower than the true row count.
+    const pageCount = estimatedRemainingPages > 0
+      ? Math.min(safeConcurrency, estimatedRemainingPages)
+      : safeConcurrency;
+    const offsets = Array.from({ length: pageCount }, (_, index) => offset + index * safePageSize);
     const pages = await Promise.all(offsets.map(buildPage));
     let pagesRead = 0;
     for (const page of pages) {
@@ -339,11 +384,17 @@ export async function getAllDocs(target, { pageSize = 200, concurrency = 5, onPr
       if (page.rows.length < safePageSize) { reachedEnd = true; break; }
     }
     offset += pagesRead * safePageSize;
-    try { onBatch?.(makeSnapshot(rows), { loaded: rows.length, total: null, initial: false }); } catch {}
-    try { onProgress?.(rows.length, null); } catch {}
+    pagesLoaded += pagesRead;
+    morePagesLikely = !reachedEnd;
+    reportProgress(false, morePagesLikely);
   }
 
-  try { onProgress?.(rows.length, rows.length); } catch {}
+  finished = true;
+  // Don't wait for the optional count endpoint after every data range has landed.
+  // If its response arrived meanwhile, the final callback still replaces the
+  // estimate with the exact number of records actually returned.
+  void estimatePromise;
+  reportProgress(true, false);
   return makeSnapshot(rows);
 }
 

@@ -20,20 +20,23 @@ const extract = (source, start, end) => {
   return source.slice(from, to < 0 ? source.length : to);
 };
 
-test("opportunity loading reveals a small first batch immediately and fills the full index in the background", () => {
+test("Explore remains hidden until the complete opportunity index has finished loading", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
+  const fetchAt = loadEvents.indexOf("const snapshot = await getAllDocs");
+  const revealAt = loadEvents.indexOf("displayOpportunityRecords(records");
   assert.match(loadEvents, /getAllDocs\(query\(/);
   assert.doesNotMatch(loadEvents, /where\("visibility", "==", "public"\)/);
   assert.match(loadEvents, /orderBy\("__createdAt", "desc"\)/);
-  assert.match(loadEvents, /pageSize:\s*200/);
+  assert.match(loadEvents, /pageSize:\s*1000/);
   assert.match(loadEvents, /concurrency:\s*5/);
-  assert.match(loadEvents, /onBatch:\s*\(batchSnapshot, progress\)/);
-  assert.match(loadEvents, /pageSize:\s*200/);
-  assert.match(loadEvents, /displayOpportunityRecords\(batchRecords/);
-  assert.match(loadEvents, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /onProgress:\s*\(loaded, total, meta\)/);
+  assert.match(loadEvents, /updateExploreLoaderProgress\(loaded, total, meta/);
+  assert.doesNotMatch(loadEvents, /displayOpportunityRecords\(batchRecords/);
+  assert.ok(fetchAt >= 0 && revealAt > fetchAt, "the first visible render must happen after the full-index promise resolves");
   assert.match(loadEvents, /opportunityIndexReady = true/);
   assert.match(loadEvents, /setExploreLoading\("ready"\)/);
-  assert.match(loadEvents, /loading more in the background/);
+  assert.match(loadEvents, /Explore opens only after every batch has finished/);
+  assert.match(loadEvents, /No partial listings have been shown/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(true\)/);
   assert.match(loadEvents, /setOpportunityFiltersBusy\(false\)/);
   assert.match(appJs, /const OPPORTUNITY_BATCH_SIZE = 24/);
@@ -42,18 +45,23 @@ test("opportunity loading reveals a small first batch immediately and fills the 
   assert.doesNotMatch(loadEvents, /limit\(pageSize\)/);
 });
 
-test("the data layer reveals its first page and reads remaining indexes in bounded parallel ranges without exact counts", () => {
+test("full-index reader uses a planner estimate and parallel 1,000-row ranges without waiting on a COUNT scan", () => {
   const getAllDocs = extract(dataLayer, "export async function getAllDocs(", "\nexport async function getDoc(");
   assert.doesNotMatch(getAllDocs, /count:\s*"exact"/);
-  assert.match(getAllDocs, /\.range\(offset, offset \+ safePageSize - 1\)/);
+  assert.match(getAllDocs, /count:\s*"planned"/);
+  assert.match(getAllDocs, /safePageSize = Math\.max\(100, Math\.min\(1000/);
   assert.match(getAllDocs, /safeConcurrency = Math\.max\(1, Math\.min\(5/);
   assert.match(getAllDocs, /await Promise\.all\(/);
+  assert.match(getAllDocs, /\.range\(offset, offset \+ safePageSize - 1\)/);
   assert.match(getAllDocs, /\.order\("doc_id", \{ ascending: true \}\)/);
   assert.match(getAllDocs, /onProgress\?\./);
-  assert.match(getAllDocs, /onBatch\?\./);
-  assert.match(getAllDocs, /first\.rows\.length < safePageSize/);
-  assert.match(getAllDocs, /page\.rows\.length < safePageSize/);
+  assert.doesNotMatch(getAllDocs, /onBatch/);
+  assert.match(getAllDocs, /estimatePromise/);
+  assert.match(getAllDocs, /finished = true/);
+  assert.match(getAllDocs, /morePagesLikely = !reachedEnd/);
+  assert.match(getAllDocs, /: safeConcurrency;/);
   assert.match(getAllDocs, /return makeSnapshot\(rows\)/);
+  assert.ok(getAllDocs.indexOf("const first = await buildPage(0)") < getAllDocs.indexOf("await estimatePromise") || !getAllDocs.includes("await estimatePromise"), "first data page must not wait for the planner estimate");
 });
 
 test("Show More reveals the next matching records locally and keeps feed order", () => {
@@ -162,7 +170,7 @@ test("home capability overview uses a restrained editorial layout and persistent
   assert.match(polishCss, /@media\s*\(prefers-reduced-motion:reduce\)/);
 });
 
-test("homepage opportunity story replaces preview cards; Explore is public and opens after its first batch", () => {
+test("homepage opportunity story replaces preview cards; Explore waits for the complete index", () => {
   const access = extract(appJs, "function updateEventAccessUI()", "\nfunction canonicalOpportunityUrl");
   const loader = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const details = extract(appJs, "function viewEvent(", "\nasync function loadSaved");
@@ -177,15 +185,14 @@ test("homepage opportunity story replaces preview cards; Explore is public and o
   assert.match(html, /id="retryExploreLoad"/);
   assert.match(loader, /setExploreLoading\("loading"/);
   assert.match(loader, /setExploreLoading\("ready"/);
-  assert.match(loader, /displayOpportunityRecords\(batchRecords/);
+  assert.doesNotMatch(loader, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loader, /displayOpportunityRecords\(records/);
   assert.match(loader, /opportunityIndexReady = true/);
   assert.match(route, /const requiresMember = !\["home", "opportunities"\]\.includes\(view\)/);
-  assert.match(appJs, /opportunity-loading-orbit/);
   assert.match(appJs, /opportunity-kyzept-mark/);
   assert.match(appJs, /event-detail-brand/);
   assert.match(appJs, /function saveEvent\(eventId\) \{\n  if \(!requireAccount\(\)\) return;/);
 });
-
 
 test("anonymous opportunity reads are limited to the public hackathons collection", () => {
   const publicRead = extract(dataLayer, "function isPublicHackathonCollection(", "\nfunction fetchRows(");
@@ -211,17 +218,19 @@ test("legacy records without visibility are included but explicitly private reco
   assert.match(display, /isPublicOpportunity\(event\) && isActiveOpportunity\(event\)/);
 });
 
-test("background index batches remain active and the share card cannot shrink out of view", () => {
+test("partial database batches never expose opportunity cards; completed results render once", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const shareCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
-  assert.match(loadEvents, /onBatch:[\s\S]*?exploreLoaderCount/);
-  assert.match(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
-  assert.match(loadEvents, /Math\.max\(visibleBeforeLoad, allEventsVisible\)/);
+  assert.doesNotMatch(loadEvents, /onBatch:/);
+  assert.doesNotMatch(loadEvents, /displayOpportunityRecords\(batchRecords/);
+  assert.match(loadEvents, /const snapshot = await getAllDocs/);
+  assert.match(loadEvents, /displayOpportunityRecords\(records/);
+  assert.ok(loadEvents.indexOf("displayOpportunityRecords(records") > loadEvents.indexOf("const snapshot = await getAllDocs"));
+  assert.match(loadEvents, /No partial listings have been shown/);
   assert.ok(shareCss.includes(".share-action-modal .share-opportunity-card { flex:0 0 auto;"));
   assert.match(shareCss, /share-card-brand>img/);
   assert.match(appJs, /share-card-brand"><img src=\"\/kyzept-ai-logo-white\.png\"/);
 });
-
 
 test("v24 Realtime listener and profile network privacy are server-backed", () => {
   const listener = extract(dataLayer, "export function onSnapshot(", "\nexport async function addDoc(");
@@ -247,17 +256,22 @@ test("v24 ordered Supabase migrations and public leaderboard RPC are included", 
   assert.doesNotMatch(leaderboard, /\\n/);
 });
 
-test("Explore loading has animated status copy and a reduced-motion fallback", () => {
+test("Explore loading shows large real progress/ETA and rotates four local AI/coding scenes every three seconds", () => {
   assert.match(html, /explore-loader-steps/);
   assert.match(html, /exploreLoadingNote/);
-  assert.match(html, /explore-ai-workspace\.webp/);
-  assert.match(html, /explore-ai-collaboration\.webp/);
-  assert.match(professionalCss, /@keyframes hv-step-glow/);
-  assert.match(professionalCss, /hv-explore-image-drift/);
-  assert.match(professionalCss, /hv-explore-art-swap/);
+  assert.match(html, /id="exploreLoaderPercent"/);
+  assert.match(html, /id="exploreLoaderEta"/);
+  assert.match(html, /id="exploreLoaderTrack" role="progressbar"/);
+  assert.equal((html.match(/data-explore-scene=/g) || []).length, 4);
+  assert.match(appJs, /window\.setInterval\(\(\) => setExploreArtwork\(exploreArtworkIndex \+ 1\), 3000\)/);
+  assert.match(appJs, /updateExploreLoaderProgress/);
+  assert.match(appJs, /formatExploreEta/);
+  assert.match(professionalCss, /explore-loader-metric-percent/);
+  assert.match(professionalCss, /transition:opacity \.72s/);
   assert.match(professionalCss, /prefers-reduced-motion:reduce/);
-  assert.ok(fs.existsSync(path.join(__dirname, "../public/assets/explore-ai-workspace.webp")));
-  assert.ok(fs.existsSync(path.join(__dirname, "../public/assets/explore-ai-collaboration.webp")));
+  for (const filename of ["explore-ai-workspace.webp", "explore-ai-collaboration.webp", "explore-ai-city-night.webp", "explore-ai-neural-lab.webp"]) {
+    assert.ok(fs.existsSync(path.join(__dirname, "../public/assets", filename)), `${filename} should be bundled locally`);
+  }
 });
 
 test("leaderboard is a standalone authenticated route, not a Messages tab", () => {
@@ -266,4 +280,12 @@ test("leaderboard is a standalone authenticated route, not a Messages tab", () =
   assert.match(html, /href="\/leaderboard" data-route="leaderboard">Leaderboard/);
   assert.match(html, /id="leaderboardPage" data-view="leaderboard"/);
   assert.doesNotMatch(html, /data-message-view/);
+});
+
+
+test("v24.4 fast Explore index migration supports stable range ordering", () => {
+  const migration = fs.readFileSync(path.join(__dirname, "../supabase/migrations/202612300004_opportunities_fast_order_index.sql"), "utf8");
+  assert.match(migration, /create index if not exists documents_hackathons_catalogue_order_v24_4_idx/i);
+  assert.match(migration, /on public\.documents \(created_at desc, doc_id asc\)/i);
+  assert.match(migration, /where collection_path = 'hackathons'/i);
 });

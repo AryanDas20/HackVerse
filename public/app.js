@@ -58,6 +58,9 @@ let voterModalPostId = null, voterModalType = "upvote", voterModalRows = [], vot
 let lastChatAttachmentHydratedAt = 0, lastOpportunityRefreshAt = 0, eventsLoadInProgress = false;
 let opportunityHasMore = false, opportunityIndexReady = false;
 let exploreLoadingMode = "idle";
+let exploreArtworkTimer = null, exploreArtworkIndex = 0;
+let exploreProgressStartedAt = 0, exploreLastPercent = 0;
+let exploreProgressSnapshot = { loaded: 0, total: null, meta: {} };
 const OPPORTUNITY_BATCH_SIZE = 24;
 let dialogResolver = null;
 
@@ -1461,14 +1464,80 @@ async function runDiscoveryManually() {
   finally { button.disabled = false; button.textContent = "Run discovery now ↻"; }
 }
 
-function setExploreLoading(mode, status = "Preparing your opportunity index", detail = "Collecting public listings and organising the directory before it opens.") {
+function stopExploreArtworkRotation() {
+  if (exploreArtworkTimer) window.clearInterval(exploreArtworkTimer);
+  exploreArtworkTimer = null;
+}
+function setExploreArtwork(index) {
+  const scenes = $$("[data-explore-scene]");
+  if (!scenes.length) return;
+  exploreArtworkIndex = ((index % scenes.length) + scenes.length) % scenes.length;
+  scenes.forEach((image, itemIndex) => {
+    const active = itemIndex === exploreArtworkIndex;
+    image.classList.toggle("is-active", active);
+    image.fetchPriority = active ? "high" : "low";
+  });
+}
+function startExploreArtworkRotation() {
+  const scenes = $$("[data-explore-scene]");
+  if (!scenes.length || exploreArtworkTimer) return;
+  scenes.forEach(image => {
+    image.loading = "eager";
+    image.decoding = "async";
+    // Keep all four compact local WebP scenes ready so each 3-second swap is clean.
+    if (image.complete) return;
+    image.fetchPriority = image.dataset.exploreScene === "0" ? "high" : "low";
+  });
+  setExploreArtwork(0);
+  exploreArtworkTimer = window.setInterval(() => setExploreArtwork(exploreArtworkIndex + 1), 3000);
+}
+function formatExploreEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "Calculating…";
+  if (seconds < 1.5) return "Almost ready";
+  if (seconds < 60) return `About ${Math.ceil(seconds)} sec`;
+  const mins = Math.floor(seconds / 60), secs = Math.ceil(seconds % 60);
+  return `About ${mins}m ${secs}s`;
+}
+function updateExploreLoaderProgress(loaded, total, meta = {}) {
+  exploreProgressSnapshot = { loaded: Number(loaded) || 0, total: Number(total || meta.estimatedTotal) || null, meta };
+  const elapsedMs = Math.max(Number(meta.elapsedMs) || 0, exploreProgressStartedAt ? Date.now() - exploreProgressStartedAt : 0);
+  const estimate = exploreProgressSnapshot.total;
+  const done = meta.done === true;
+  let percent = done ? 100 : estimate ? Math.min(99, Math.floor((exploreProgressSnapshot.loaded / estimate) * 100)) : 0;
+  if (!done) percent = Math.max(exploreLastPercent, percent);
+  exploreLastPercent = percent;
+
+  const percentNode = $("#exploreLoaderPercent");
+  const etaNode = $("#exploreLoaderEta");
+  const progressNode = $("#exploreLoaderProgress");
+  const countNode = $("#exploreLoaderCount");
+  const track = $("#exploreLoaderTrack");
+  const bar = $("#exploreLoaderBar");
+  if (percentNode) percentNode.textContent = `${percent}%`;
+  if (track) track.setAttribute("aria-valuenow", String(percent));
+  if (bar) bar.style.width = `${percent}%`;
+  if (countNode) countNode.textContent = estimate
+    ? `${exploreProgressSnapshot.loaded.toLocaleString()} / ~${estimate.toLocaleString()} OPPORTUNITIES`
+    : `${exploreProgressSnapshot.loaded.toLocaleString()} OPPORTUNITIES LOADED`;
+
+  const elapsedSeconds = elapsedMs / 1000;
+  const rate = elapsedSeconds >= 0.8 && exploreProgressSnapshot.loaded > 0
+    ? exploreProgressSnapshot.loaded / elapsedSeconds : 0;
+  const remaining = estimate && rate > 0
+    ? Math.max(0, estimate - exploreProgressSnapshot.loaded) / rate : null;
+  if (etaNode) etaNode.textContent = done ? "Ready" : formatExploreEta(remaining);
+  if (progressNode) progressNode.textContent = done ? "100% · COMPLETE DIRECTORY READY" : estimate ? "ESTIMATED INDEX PROGRESS" : "COUNTING OPPORTUNITIES";
+}
+function resetExploreLoaderProgress() {
+  exploreProgressStartedAt = Date.now();
+  exploreLastPercent = 0;
+  exploreProgressSnapshot = { loaded: 0, total: null, meta: {} };
+  updateExploreLoaderProgress(0, null, { elapsedMs: 0 });
+}
+function setExploreLoading(mode, status = "Preparing your opportunity index", detail = "Loading every opportunity before opening the complete Explore directory.") {
   exploreLoadingMode = mode;
   const layer = $("#exploreLoadingScreen"), content = $("#opportunitiesContent"), title = $("#exploreLoadingStatus"), copy = $("#exploreLoadingDetail"), retry = $("#retryExploreLoad");
   if (!layer || !content) return;
-  if (mode === "loading" && currentRouteName() === "opportunities") {
-    const artwork = $$(".explore-backdrop-image");
-    artwork.forEach(image => { image.loading = "eager"; image.fetchPriority = "high"; });
-  }
   const ready = mode === "ready";
   layer.hidden = ready;
   content.hidden = !ready;
@@ -1478,7 +1547,16 @@ function setExploreLoading(mode, status = "Preparing your opportunity index", de
   layer.classList.toggle("is-error", mode === "error");
   layer.classList.toggle("is-loading", mode === "loading");
   const progress = $("#exploreLoaderProgress");
-  if (progress) progress.textContent = mode === "error" ? "CONNECTION NEEDS ATTENTION" : mode === "ready" ? "DIRECTORY READY" : "SCANNING THE DIRECTORY";
+  if (progress && mode === "error") progress.textContent = "CONNECTION NEEDS ATTENTION";
+  else if (progress && ready) progress.textContent = "100% · COMPLETE DIRECTORY READY";
+  if (mode === "loading" && currentRouteName() === "opportunities") {
+    if (!exploreProgressStartedAt) resetExploreLoaderProgress();
+    startExploreArtworkRotation();
+    updateExploreLoaderProgress(exploreProgressSnapshot.loaded, exploreProgressSnapshot.total, exploreProgressSnapshot.meta);
+  } else if (mode !== "loading") {
+    stopExploreArtworkRotation();
+    if (mode === "ready") updateExploreLoaderProgress(events.length, events.length, { done: true, elapsedMs: Date.now() - (exploreProgressStartedAt || Date.now()) });
+  }
 }
 
 // A lightweight live clock gives the Explore loading scene a changing, cinematic detail.
@@ -1486,7 +1564,13 @@ let exploreClockTimer = null;
 function startExploreLoaderClock() {
   const clock = $("#exploreLoaderClock");
   if (!clock || exploreClockTimer) return;
-  const update = () => { const now = new Date(); clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
+  const update = () => {
+    const now = new Date();
+    clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (exploreLoadingMode === "loading" && currentRouteName() === "opportunities") {
+      updateExploreLoaderProgress(exploreProgressSnapshot.loaded, exploreProgressSnapshot.total, exploreProgressSnapshot.meta);
+    }
+  };
   update();
   exploreClockTimer = window.setInterval(update, 1000);
 }
@@ -1666,57 +1750,31 @@ async function loadEvents({ forceRefresh = false } = {}) {
     if (hint) hint.textContent = `${cached.stale ? "Saved index · refreshing in background" : "Complete local index"} · ${events.length.toLocaleString()} active opportunities. Search and filters are available immediately.`;
   } else {
     opportunityIndexReady = false;
-    setExploreLoading("loading", "Finding fresh opportunities", "Reading the public catalogue, removing duplicates and preparing search filters.");
+    resetExploreLoaderProgress();
+    setExploreLoading("loading", "Discovering your next big opportunity.", "Loading and organising the complete opportunity directory. Explore opens only after every batch has finished.");
     setOpportunityFiltersBusy(true);
-    if (grid) grid.innerHTML = '<div class="opportunity-loading"><span class="opportunity-loading-orbit">✦</span><strong>Finding fresh opportunities</strong><p>Loading the public directory in the background. You can keep browsing while it updates.</p><div class="opportunity-loading-track"><i></i></div><small>Connecting to opportunity sources…</small></div>';
-    if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">Loading every public opportunity before enabling filters…</div>';
+    if (grid) grid.innerHTML = "";
+    if ($("#eventGridAll")) $("#eventGridAll").innerHTML = "";
     allEventsVisible = visibleBeforeLoad;
   }
 
   eventsLoadInProgress = true;
-  let firstBatchRendered = Boolean(cached);
   let catalogueComplete = Boolean(cached);
   const hint = $("#allOpportunityHint");
-  const loadedNumber = $("#opportunityLoadedNumber");
-  if (hint && !cached) hint.textContent = "Loading the complete opportunity universe… Explore opens when the full public index is ready.";
-  if (loadedNumber && !cached) loadedNumber.textContent = "…";
+  if (hint && !cached) hint.textContent = "The complete directory is loading. Search and filters unlock when all opportunities are ready.";
   updateOpportunityPager();
   try {
     const snapshot = await getAllDocs(query(
       collection(db, "hackathons"),
       orderBy("__createdAt", "desc")
     ), {
-      // Reveal the first small batch immediately; remaining ranges continue in
-      // the background and progressively extend this same ordered directory.
-      pageSize: 200,
+      // Read 1,000-row ranges in parallel. No partial batch is rendered: the
+      // directory remains hidden until getAllDocs confirms the final short page.
+      pageSize: 1000,
       concurrency: 5,
-      onBatch: (batchSnapshot, progress) => {
+      onProgress: (loaded, total, meta) => {
         if (cached) return;
-        const batchRecords = (batchSnapshot.docs || []).map(docSnap => {
-          const data = docSnap.data();
-          return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
-        });
-        displayOpportunityRecords(batchRecords, { visibleCount: Math.max(visibleBeforeLoad, allEventsVisible) });
-        const loaded = Number(progress.loaded || 0).toLocaleString();
-        if (loadedNumber) loadedNumber.textContent = events.length.toLocaleString();
-        const counter = $("#exploreLoaderCount");
-        if (counter) counter.textContent = `${loaded} READY · MORE IN BACKGROUND`;
-        if (!firstBatchRendered) {
-          firstBatchRendered = true;
-          opportunityIndexReady = true;
-          setExploreLoading("ready");
-          setOpportunityFiltersBusy(false);
-        }
-        if (hint) hint.textContent = `Showing ${events.length.toLocaleString()} opportunities · loading more in the background. Search and filters are ready; the directory will keep expanding. `;
-        updateOpportunityPager();
-      },
-      onProgress: (loaded, total) => {
-        if (cached) return;
-        const formattedLoaded = Number(loaded || 0).toLocaleString();
-        if (loadedNumber) loadedNumber.textContent = events.length.toLocaleString();
-        const counter = $("#exploreLoaderCount");
-        if (counter) counter.textContent = `${formattedLoaded} RECORDS READY`;
-        if (hint && firstBatchRendered) hint.textContent = `Showing ${events.length.toLocaleString()} opportunities · preparing more in the background.`;
+        updateExploreLoaderProgress(loaded, total, meta || {});
       }
     });
     const records = (snapshot.docs || []).map(docSnap => {
@@ -1726,6 +1784,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
     displayOpportunityRecords(records, { visibleCount: Math.max(visibleBeforeLoad, allEventsVisible) });
     catalogueComplete = true;
     opportunityIndexReady = true;
+    updateExploreLoaderProgress(records.length, records.length, { done: true, elapsedMs: Date.now() - exploreProgressStartedAt });
     setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
     writeOpportunityCache(events);
@@ -1740,15 +1799,10 @@ async function loadEvents({ forceRefresh = false } = {}) {
       setOpportunityFiltersBusy(false);
       if (hint) hint.textContent = `Showing the last complete local index · ${events.length.toLocaleString()} active opportunities. Live refresh failed.`;
       toast("Live refresh failed. Your last complete opportunity index is available offline.");
-    } else if (opportunityIndexReady && events.length) {
-      setExploreLoading("ready");
-      setOpportunityFiltersBusy(false);
-      if (hint) hint.textContent = `Showing ${events.length.toLocaleString()} loaded opportunities. The live catalogue refresh stopped early; retry to continue loading more.`;
-      toast("Some opportunities loaded, but the remaining directory could not be fetched. You can still browse the results shown.");
     } else {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
-      setExploreLoading("error", "We couldn't connect to the opportunity directory", "Check your connection and the Supabase public catalogue permissions, then retry.");
+      setExploreLoading("error", "We couldn't load the complete opportunity directory", "No partial listings have been shown. Check your connection and the public catalogue permissions, then retry the full load.");
       if (hint) hint.textContent = "The public opportunity directory could not be loaded. Retry after checking the connection and public-read policy.";
     }
   } finally {
@@ -1757,9 +1811,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
     if (opportunityIndexReady) {
       setOpportunityFiltersBusy(false);
       setExploreLoading("ready");
-      if (hint) hint.textContent = catalogueComplete
-        ? `Complete local index · ${events.length.toLocaleString()} active opportunities. Search and filters now run locally.`
-        : `Showing ${events.length.toLocaleString()} loaded opportunities. Some additional listings may not have arrived; retry to continue loading.`;
+      if (hint) hint.textContent = `Complete local index · ${events.length.toLocaleString()} active opportunities. Search and filters now run locally.`;
       renderEvents();
     }
     updateOpportunityPager();
@@ -5004,6 +5056,7 @@ function handleRoute({ force = false } = {}) {
   const profileMatch = pathname.match(/^\/@([A-Za-z0-9_]{3,24})$/);
   const postMatch = pathname.match(/^\/post\/([0-9a-f-]{36})$/i);
   const view = profileMatch ? "public-profile" : postMatch ? "post-detail" : currentRouteName();
+  if (view !== "opportunities") stopExploreArtworkRotation();
   const aiPanel = $("#aiPanel"), wishMount = $("#aiWishMount"), aiAssistant = $("#aiAssistant");
   if (view === "aiwish") {
     if (aiPanel.parentElement !== wishMount) wishMount.append(aiPanel);
