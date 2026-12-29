@@ -144,23 +144,31 @@ test("opportunity sharing creates a Kyzept-branded card and includes both destin
   assert.match(appJs, /shareTextForItem\(\{ \.\.\.item, url, hackthetaUrl:/);
 });
 
-test("home capability cards use illustrated, responsive presentation and persistent Kyzept branding", () => {
-  assert.match(html, /capability-grid-illustrated/);
-  assert.equal((html.match(/class="capability-art"/g) || []).length, 8);
+test("home capability overview uses a restrained editorial layout and persistent Kyzept branding", () => {
+  assert.match(html, /class="hv-feature-grid"/);
+  assert.equal((html.match(/class="hv-feature-item"/g) || []).length, 8);
   assert.match(html, /class="kyzept-bg-text"/);
+  assert.match(html, /hacktheta-v24-professional\.css/);
   assert.match(polishCss, /@keyframes kyzept-watermark-drift/);
   assert.match(polishCss, /@media\s*\(prefers-reduced-motion:reduce\)/);
 });
 
-test("home opportunity preview and directory are public, with account-only saves", () => {
+test("homepage opportunity story replaces preview cards; Explore is public and waits for the complete index", () => {
   const access = extract(appJs, "function updateEventAccessUI()", "\nfunction canonicalOpportunityUrl");
   const loader = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const details = extract(appJs, "function viewEvent(", "\nasync function loadSaved");
+  const route = extract(appJs, "function handleRoute(", "\nlet activeLeaderboardCategory");
   assert.match(access, /homeContent\.hidden = false/);
-  assert.match(access, /directoryContent\.hidden = false/);
+  assert.match(access, /directoryContent\.hidden = !opportunityIndexReady/);
   assert.doesNotMatch(loader, /if \(!currentUser\)/);
   assert.doesNotMatch(details, /requireAccount\(\)/);
-  assert.match(appJs, /const homeList = events\.filter\(event => isActiveOpportunity\(event\)\)\.slice\(0, 4\)/);
+  assert.match(html, /id="discover"[\s\S]*?Go to Explore/);
+  assert.doesNotMatch(html, /id="eventGrid"/);
+  assert.match(html, /id="exploreLoadingScreen"/);
+  assert.match(html, /id="retryExploreLoad"/);
+  assert.match(loader, /setExploreLoading\("loading"/);
+  assert.match(loader, /setExploreLoading\("ready"/);
+  assert.match(route, /const requiresMember = !\["home", "opportunities"\]\.includes\(view\)/);
   assert.match(appJs, /opportunity-loading-orbit/);
   assert.match(appJs, /opportunity-kyzept-mark/);
   assert.match(appJs, /event-detail-brand/);
@@ -192,11 +200,36 @@ test("legacy records without visibility are included but explicitly private reco
   assert.match(display, /isPublicOpportunity\(event\) && isActiveOpportunity\(event\)/);
 });
 
-test("homepage preview renders on the first index batch and the share card cannot shrink out of view", () => {
+test("background index batches remain active and the share card cannot shrink out of view", () => {
   const loadEvents = extract(appJs, "async function loadEvents(", "\nfunction showMoreOpportunities");
   const shareCss = fs.readFileSync(path.join(__dirname, "../public/hacktheta-v23.3-polish.css"), "utf8");
   assert.match(loadEvents, /onBatch:[\s\S]*?displayOpportunityRecords\(batchRecords/);
   assert.ok(shareCss.includes(".share-action-modal .share-opportunity-card { flex:0 0 auto;"));
   assert.match(shareCss, /share-card-brand>img/);
   assert.match(appJs, /share-card-brand"><img src=\"\/kyzept-ai-logo-white\.png\"/);
+});
+
+
+test("v24 Realtime listener and profile network privacy are server-backed", () => {
+  const listener = extract(dataLayer, "export function onSnapshot(", "\nexport async function addDoc(");
+  assert.match(listener, /postgres_changes/);
+  assert.match(listener, /status === \"SUBSCRIBED\"/);
+  assert.match(listener, /fallbackMs/);
+  assert.match(socialApi, /profile-network-privacy-get/);
+  assert.match(socialApi, /profile-network-privacy/);
+  assert.match(socialApi, /target\.show_network_counts === false/);
+  assert.match(appJs, /function socialAvatarLink\(/);
+  assert.match(appJs, /data-social-profile/);
+});
+
+test("v24 ordered Supabase migrations and public leaderboard RPC are included", () => {
+  const base = path.join(__dirname, "../supabase/migrations");
+  const realtime = fs.readFileSync(path.join(base, "202612300001_enable_documents_realtime.sql"), "utf8");
+  const privacy = fs.readFileSync(path.join(base, "202612300002_profile_network_privacy.sql"), "utf8");
+  const leaderboard = fs.readFileSync(path.join(base, "202612300003_category_leaderboard.sql"), "utf8");
+  assert.match(realtime, /alter publication supabase_realtime add table public\.documents/i);
+  assert.match(privacy, /show_network_counts boolean not null default true/i);
+  assert.match(leaderboard, /create or replace function public\.get_hacktheta_leaderboard/i);
+  assert.match(leaderboard, /grant execute .* to anon, authenticated/i);
+  assert.doesNotMatch(leaderboard, /\\n/);
 });

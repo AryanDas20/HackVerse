@@ -162,3 +162,27 @@ Only seed posts containing `[HV13-SEED]` are replaced on repeat runs. Do not use
 - This repository can run code/unit/static checks but cannot validate live OAuth, production Supabase RLS, Storage policies, email delivery, Vercel secrets, or actual devices. Those need staging deployment tests.
 - The legacy document adapter uses visibility-aware polling, not a persistent realtime socket for every collection. It pauses inactive chat listeners and backs off polling to reduce load. A future Realtime migration or server-sent event layer can further reduce request volume for very large usage.
 - The report queue stores and reviews reports; staff must still investigate, apply moderation decisions and publish a clear appeals/escalation policy.
+
+## HackTheta v24 professional UX and live updates
+
+The v24 update keeps the existing HTML/CSS/vanilla JavaScript and Supabase architecture. It introduces an editorial homepage capability overview, a detailed opportunity-discovery explainer (without a duplicate homepage opportunity-card feed), and a full Explore readiness screen that opens the directory after the complete public catalogue is loaded. Explore remains publicly accessible; personal saves remain account-scoped. Cached complete indexes are reused, with retry/error handling when the catalogue cannot be read.
+
+The new `public/hacktheta-v24-professional.css` layer refines typography, spacing, buttons, responsive layouts, focus states and motion while mapping the existing forest/sage/cream colors into the legacy CSS variables. It does not replace the original stylesheets.
+
+Chat collection listeners now prefer Supabase Postgres Changes and keep a low-frequency polling fallback when Realtime is unavailable. Message day separators and full local timestamp titles are also added. Messages includes a category-based, all-time leaderboard (Overall, Builds, Community and Hackathons). Profile owners can hide follower/following counts and lists; the preference is stored and enforced by the profile API.
+
+### v24 Supabase migration order
+
+Run these files in order in the Supabase SQL Editor after the existing base schema and community schema have been applied:
+
+1. `supabase/migrations/202612300001_enable_documents_realtime.sql` — add the legacy `documents` table to the Realtime publication.
+2. `supabase/migrations/202612300002_profile_network_privacy.sql` — add profile network-count visibility.
+3. `supabase/migrations/202612300003_category_leaderboard.sql` — install the category leaderboard RPC.
+
+The existing anonymous public-hackathons read policy is still required for signed-out Explore: apply `supabase-public-hackathons-read-v23.5.sql` if it is not already installed. Never expose the service-role key in the browser.
+
+### v24 delivery notes and scope
+
+This is a compatibility-focused frontend/API/database upgrade, not a claim that every item in a full WhatsApp feature backlog is complete. Existing direct/group chat, current message operations, attachment upload and voice recording are retained. This version improves live-update transport with a Realtime-first listener and timestamp presentation, but advanced receipts, presence, consent-gated group/AI-team membership, disappearing messages, complete media gallery and WebRTC calls still require dedicated normalized data models, migration/RLS work and two-user end-to-end verification. Do not enable direct membership writes for new invitation flows until the consent workflow is implemented and tested server-side.
+
+The leaderboard uses the same points weights as the existing profile-statistics endpoint: builds 100, projects 60, posts 20, likes received 5, hackathon participation 50, winners 100, finalists 50 and other recognition 25. Scores are derived from existing profile and document records; this is an activity score, not independently verified proof of achievements.

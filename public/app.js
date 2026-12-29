@@ -57,6 +57,7 @@ let socialFeedType = "explore", socialFeedCursor = null, socialFeedLoading = fal
 let voterModalPostId = null, voterModalType = "upvote", voterModalRows = [], voterModalOffset = 0, voterModalHasMore = false, voterModalLoading = false, voterModalHiddenCount = 0, voterModalError = "", voterModalReturnFocus = null, voterModalRequestId = 0;
 let lastChatAttachmentHydratedAt = 0, lastOpportunityRefreshAt = 0, eventsLoadInProgress = false;
 let opportunityHasMore = false, opportunityIndexReady = false;
+let exploreLoadingMode = "idle";
 const OPPORTUNITY_BATCH_SIZE = 24;
 let dialogResolver = null;
 
@@ -205,6 +206,12 @@ function socialAvatar(profile, size = "") {
   const src = isCurrentMember ? profileAvatarUrl(publicProfile, currentUser.photoURL) : profileAvatarUrl(profile);
   const label = profile?.display_name || profile?.displayName || profile?.username;
   return `<span class="social-avatar ${size}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(initials(label))}</span>`;
+}
+function socialAvatarLink(profile, size = "") {
+  const username = String(profile?.username || "");
+  if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return socialAvatar(profile, size);
+  const label = profile?.display_name || profile?.displayName || username;
+  return `<button type="button" class="social-avatar-profile" data-social-profile="${esc(username)}" aria-label="Open ${esc(label)} profile">${socialAvatar(profile, size)}</button>`;
 }
 function shareCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 4) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
@@ -565,7 +572,7 @@ function renderSocialPost(post) {
   const hashtags = (post.hashtags || []).slice(0, 12).map(tag => `<span>#${esc(tag)}</span>`).join("");
   const id = esc(post.id);
   return `<article class="social-post-card" data-social-post="${id}">
-    <header class="social-post-author">${socialAvatar(author)}<div class="social-author-copy"><button type="button" data-social-profile="${esc(author.username || "")}">${esc(author.display_name || "HackTheta builder")}${author.is_verified ? " ✓" : ""}</button><small>@${esc(author.username || "builder")} · <span class="social-post-time">${esc(socialTime(post.created_at))}</span>${post.edited_at ? " · edited" : ""}</small></div><span class="social-post-visibility">${esc(post.visibility || "public")}</span></header>
+    <header class="social-post-author">${socialAvatarLink(author)}<div class="social-author-copy"><button type="button" data-social-profile="${esc(author.username || "")}">${esc(author.display_name || "HackTheta builder")}${author.is_verified ? " ✓" : ""}</button><small>@${esc(author.username || "builder")} · <span class="social-post-time">${esc(socialTime(post.created_at))}</span>${post.edited_at ? " · edited" : ""}</small></div><span class="social-post-visibility">${esc(post.visibility || "public")}</span></header>
     <p class="social-post-text">${esc(post.content || "")}</p>${mediaMarkup}${hashtags ? `<div class="social-post-tags">${hashtags}</div>` : ""}
     <div class="social-post-counts">${renderPostCounts(post)}</div>
     <div class="social-post-actions"><button type="button" data-social-vote="upvote" data-post-id="${id}" aria-pressed="${vote === "upvote"}">▲ Upvote</button><button type="button" data-social-vote="downvote" data-post-id="${id}" aria-pressed="${vote === "downvote"}">▼ Downvote</button><button type="button" data-social-detail="${id}">Open post</button><button type="button" data-social-comments="${id}">Comment</button><button type="button" data-social-repost="${id}">↻ Repost</button><button type="button" data-social-share="${id}">↗ Share</button>${own ? `<button type="button" data-social-edit="${id}">Edit</button><button type="button" data-social-delete="${id}">Delete</button>` : `<button type="button" data-social-report="${id}">Report</button>`}</div>
@@ -917,12 +924,13 @@ async function loadPublicProfilePage(username) {
     // The signed-in owner's canonical Firebase profile wins over a lagging social
     // projection, keeping the profile preview in sync with the main profile/feed.
     if (currentUser && p?.id === currentUser.uid) p.avatar_url = profileAvatarUrl(publicProfile, currentUser.photoURL) || null;
+    const showNetworkCounts = p.show_network_counts !== false || (p.id === currentUser?.uid && !previewAsPublic);
     const previewBanner = previewAsPublic ? `<div class="public-profile-preview-banner" role="status"><div><span class="eyebrow">PUBLIC VIEW PREVIEW</span><b>This is what visitors can see.</b><small>${publicProfile?.profileVisibility === "public" ? "Only public profile details, posts and hackathon entries are shown." : "Your profile is not public. Visitors see only this restricted profile card until you change visibility."}</small></div><button class="btn btn-preview-exit" type="button" id="exitPublicProfilePreview">✕ Exit preview</button></div>` : "";
     if (data.profileRestricted) {
       const cover = validUrl(p.cover_url) ? `style="background-image:url('${esc(validUrl(p.cover_url))}')"` : "";
       const followLabel = data.followStatus === "active" ? "Following" : data.followStatus === "pending" ? "Requested" : "Request to follow";
       const restrictedCopy = previewAsPublic ? `This is your ${p.profile_visibility === "private" ? "private" : "followers-only"} profile. Visitors cannot see your private posts or profile details.` : `This is a ${p.profile_visibility === "private" ? "private" : "followers-only"} profile. Follow this builder to request access to their posts and shared profile details.`;
-      host.innerHTML = `${previewBanner}<div class="public-profile-shell"><div class="public-profile-cover" ${cover}></div><div class="public-profile-main"><div class="public-profile-identity">${socialAvatar(p,"public-profile-avatar")}<div class="public-profile-heading"><h1>${esc(p.display_name)}</h1><p>@${esc(p.username)}</p></div></div><p class="public-profile-bio">${esc(restrictedCopy)}</p><div class="public-profile-stats"><div class="public-profile-stat"><b>${Number(p.follower_count||0)}</b><span>Followers</span></div><div class="public-profile-stat"><b>${Number(p.post_count||0)}</b><span>Posts</span></div><div class="public-profile-stat"><b>${Number(p.upvote_count||0)}</b><span>Upvotes</span></div><div class="public-profile-stat"><b>${Number(data.hackathonCount||0)}</b><span>Hackathons</span></div></div>${previewAsPublic ? "" : `<div class="public-profile-actions"><button class="btn btn-primary" id="publicProfileFollow">${followLabel}</button><button class="btn btn-outline" id="publicProfileReport">Report</button></div>`}</div></div>`;
+      host.innerHTML = `${previewBanner}<div class="public-profile-shell"><div class="public-profile-cover" ${cover}></div><div class="public-profile-main"><div class="public-profile-identity">${socialAvatar(p,"public-profile-avatar")}<div class="public-profile-heading"><h1>${esc(p.display_name)}</h1><p>@${esc(p.username)}</p></div></div><p class="public-profile-bio">${esc(restrictedCopy)}</p><div class="public-profile-stats">${showNetworkCounts ? `<div class="public-profile-stat"><b>${Number(p.follower_count||0)}</b><span>Followers</span></div>` : ""}<div class="public-profile-stat"><b>${Number(p.post_count||0)}</b><span>Posts</span></div><div class="public-profile-stat"><b>${Number(p.upvote_count||0)}</b><span>Upvotes</span></div><div class="public-profile-stat"><b>${Number(data.hackathonCount||0)}</b><span>Hackathons</span></div></div>${previewAsPublic ? "" : `<div class="public-profile-actions"><button class="btn btn-primary" id="publicProfileFollow">${followLabel}</button><button class="btn btn-outline" id="publicProfileReport">Report</button></div>`}</div></div>`;
       $("#exitPublicProfilePreview")?.addEventListener("click", () => navigateToRoute("profile"));
       $("#publicProfileFollow")?.addEventListener("click", async () => { try { if(data.followStatus) await socialRequest("unfollow",{username:p.username}); else { const result=await socialRequest("follow",{username:p.username}); data.followStatus=result.status; } await loadPublicProfilePage(p.username); } catch(error){toast(error.message);} });
       $("#publicProfileReport")?.addEventListener("click",()=>{navigateToRoute("reports");setTimeout(()=>{const type=$("#reportTargetType");const usernameField=$("#reportUsername");if(type&&usernameField){type.value="user";usernameField.value=p.username;updateReportFields();}},0);});
@@ -930,7 +938,7 @@ async function loadPublicProfilePage(username) {
     }
     const cover = validUrl(p.cover_url) ? `style="background-image:url('${esc(validUrl(p.cover_url))}')"` : "";
     const followLabel = data.followStatus === "active" ? "Following" : data.followStatus === "pending" ? "Requested" : "Follow";
-    host.innerHTML = `${previewBanner}<div class="public-profile-shell"><div class="public-profile-cover" ${cover}></div><div class="public-profile-main"><div class="public-profile-identity">${socialAvatar(p,"public-profile-avatar")}<div class="public-profile-heading"><h1>${esc(p.display_name)} ${p.is_verified ? "✓" : ""}</h1><p>@${esc(p.username)}</p></div></div><div class="public-profile-actions">${p.id !== currentUser.uid ? `<button class="btn btn-primary" id="publicProfileFollow">${followLabel}</button><button class="btn btn-outline" id="publicProfileMessage">Message</button><button class="btn btn-outline" id="publicProfileReport">Report</button><button class="btn btn-outline" id="publicProfileBlock">Block</button>` : previewAsPublic ? "" : `<button class="btn btn-primary" id="publicProfileEdit">Edit profile</button>`}</div><p class="public-profile-bio">${esc(p.bio || "This builder has not added a bio yet.")}</p><div class="member-links">${safeExternalLink(p.website,"Website")}${safeExternalLink(p.github_url,"GitHub")}${safeExternalLink(p.linkedin_url,"LinkedIn")}${safeExternalLink(p.portfolio_url,"Portfolio")}</div><div class="public-profile-stats"><div class="public-profile-stat"><b>${Number(p.follower_count||0)}</b><span>Followers</span></div><div class="public-profile-stat"><b>${Number(p.following_count||0)}</b><span>Following</span></div><div class="public-profile-stat"><b>${Number(p.post_count||0)}</b><span>Posts</span></div><div class="public-profile-stat"><b>${Number(p.upvote_count||0)}</b><span>Upvotes received</span></div></div><div class="public-profile-info-grid"><div class="public-profile-info"><small>LOCATION</small><b>${esc(p.location || "Not shared")}</b></div><div class="public-profile-info"><small>PRONOUNS</small><b>${esc(p.pronouns || "Not shared")}</b></div><div class="public-profile-info"><small>MEMBER SINCE</small><b>${esc(new Date(p.created_at).toLocaleDateString(undefined,{month:"long",year:"numeric"}))}</b></div><div class="public-profile-info"><small>HACKATHONS</small><b>${Number(data.hackathonCount||0)} participated</b></div></div>${p.id===currentUser.uid && !previewAsPublic && (data.followRequests||[]).length ? `<section class="member-portfolio-section"><h3>Follow requests</h3>${data.followRequests.map(r=>`<div class="profile-person-row">${socialAvatar(r.profile)}<div><b>${esc(r.profile?.display_name||"Builder")}</b><small>@${esc(r.profile?.username||"member")}</small></div><button class="btn btn-primary btn-small" data-follow-request="accept" data-follow-id="${esc(r.id)}">Accept</button><button class="btn btn-outline btn-small" data-follow-request="reject" data-follow-id="${esc(r.id)}">Decline</button></div>`).join("")}</section>` : ""}<nav class="public-profile-tabs" aria-label="Profile sections">${["posts","replies","media","likes","followers","following"].map(tab=>`<button type="button" data-profile-tab="${tab}" class="${publicProfileTab===tab?"active":""}">${tab[0].toUpperCase()+tab.slice(1)}</button>`).join("")}</nav><div class="public-profile-tab-content" id="publicProfileTabContent"></div><section class="member-portfolio-section"><div class="member-portfolio-head"><h3>Hackathon journey</h3><b>${Number(data.hackathonCount||0)} participated</b></div>${(data.hackathons||[]).map(item=>`<article class="profile-history-card"><h4>${esc(item.eventName||"Hackathon")}</h4><p>${esc([item.year,item.organizer,item.role,item.outcome].filter(Boolean).join(" · "))}</p><p>${esc(item.description||"")}</p><div class="member-links">${safeExternalLink(item.projectUrl,"Project")}${safeExternalLink(item.proofUrl,"Proof")}${safeExternalLink(item.certificateUrl,"Certificate")}${safeExternalLink(item.mediaUrl,"Media")}</div></article>`).join("") || '<p class="muted">No public hackathon details shared.</p>'}</section></div></div>`;
+    host.innerHTML = `${previewBanner}<div class="public-profile-shell"><div class="public-profile-cover" ${cover}></div><div class="public-profile-main"><div class="public-profile-identity">${socialAvatar(p,"public-profile-avatar")}<div class="public-profile-heading"><h1>${esc(p.display_name)} ${p.is_verified ? "✓" : ""}</h1><p>@${esc(p.username)}</p></div></div><div class="public-profile-actions">${p.id !== currentUser.uid ? `<button class="btn btn-primary" id="publicProfileFollow">${followLabel}</button><button class="btn btn-outline" id="publicProfileMessage">Message</button><button class="btn btn-outline" id="publicProfileReport">Report</button><button class="btn btn-outline" id="publicProfileBlock">Block</button>` : previewAsPublic ? "" : `<button class="btn btn-primary" id="publicProfileEdit">Edit profile</button>`}</div><p class="public-profile-bio">${esc(p.bio || "This builder has not added a bio yet.")}</p><div class="member-links">${safeExternalLink(p.website,"Website")}${safeExternalLink(p.github_url,"GitHub")}${safeExternalLink(p.linkedin_url,"LinkedIn")}${safeExternalLink(p.portfolio_url,"Portfolio")}</div><div class="public-profile-stats">${showNetworkCounts ? `<button type="button" class="public-profile-stat public-profile-stat-button" data-profile-tab="followers"><b>${Number(p.follower_count||0)}</b><span>Followers</span></button><button type="button" class="public-profile-stat public-profile-stat-button" data-profile-tab="following"><b>${Number(p.following_count||0)}</b><span>Following</span></button>` : ""}<div class="public-profile-stat"><b>${Number(p.post_count||0)}</b><span>Posts</span></div><div class="public-profile-stat"><b>${Number(p.upvote_count||0)}</b><span>Upvotes received</span></div></div><div class="public-profile-info-grid"><div class="public-profile-info"><small>LOCATION</small><b>${esc(p.location || "Not shared")}</b></div><div class="public-profile-info"><small>PRONOUNS</small><b>${esc(p.pronouns || "Not shared")}</b></div><div class="public-profile-info"><small>MEMBER SINCE</small><b>${esc(new Date(p.created_at).toLocaleDateString(undefined,{month:"long",year:"numeric"}))}</b></div><div class="public-profile-info"><small>HACKATHONS</small><b>${Number(data.hackathonCount||0)} participated</b></div></div>${p.id===currentUser.uid && !previewAsPublic && (data.followRequests||[]).length ? `<section class="member-portfolio-section"><h3>Follow requests</h3>${data.followRequests.map(r=>`<div class="profile-person-row">${socialAvatar(r.profile)}<div><b>${esc(r.profile?.display_name||"Builder")}</b><small>@${esc(r.profile?.username||"member")}</small></div><button class="btn btn-primary btn-small" data-follow-request="accept" data-follow-id="${esc(r.id)}">Accept</button><button class="btn btn-outline btn-small" data-follow-request="reject" data-follow-id="${esc(r.id)}">Decline</button></div>`).join("")}</section>` : ""}<nav class="public-profile-tabs" aria-label="Profile sections">${["posts","replies","media","likes",...(showNetworkCounts?["followers","following"]:[])].map(tab=>`<button type="button" data-profile-tab="${tab}" class="${publicProfileTab===tab?"active":""}">${tab[0].toUpperCase()+tab.slice(1)}</button>`).join("")}</nav><div class="public-profile-tab-content" id="publicProfileTabContent"></div><section class="member-portfolio-section"><div class="member-portfolio-head"><h3>Hackathon journey</h3><b>${Number(data.hackathonCount||0)} participated</b></div>${(data.hackathons||[]).map(item=>`<article class="profile-history-card"><h4>${esc(item.eventName||"Hackathon")}</h4><p>${esc([item.year,item.organizer,item.role,item.outcome].filter(Boolean).join(" · "))}</p><p>${esc(item.description||"")}</p><div class="member-links">${safeExternalLink(item.projectUrl,"Project")}${safeExternalLink(item.proofUrl,"Proof")}${safeExternalLink(item.certificateUrl,"Certificate")}${safeExternalLink(item.mediaUrl,"Media")}</div></article>`).join("") || '<p class="muted">No public hackathon details shared.</p>'}</section></div></div>`;
     $("#exitPublicProfilePreview")?.addEventListener("click", () => navigateToRoute("profile"));
     $("#publicProfileFollow")?.addEventListener("click", async () => {
       try { if (data.followStatus) await socialRequest("unfollow",{username:p.username}); else { const result=await socialRequest("follow",{username:p.username}); data.followStatus=result.status; } await loadPublicProfilePage(p.username); }
@@ -957,7 +965,7 @@ async function loadPublicProfileTab(username, tab, { reset = true } = {}) {
       && Boolean(currentUser && publicProfile?.username && publicProfile.username.toLowerCase() === username.toLowerCase());
     const data=await socialRequest("profile-tab",{username,tab,cursor:publicProfileTabCursor,publicPreview:previewAsPublic}); const items=data.items||[];
     let markup="";
-    if(tab==="followers"||tab==="following") markup=items.map(p=>`<div class="profile-person-row">${socialAvatar(p)}<div><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></div><button class="btn btn-outline btn-small" type="button" data-open-social-user="${esc(p.username)}">View profile</button>${p.id!==currentUser?.uid?`<button class="btn btn-primary btn-small" type="button" data-profile-follow="${esc(p.username)}" data-follow-status="${esc(p.follow_status||"")}">${p.follow_status==="active"?"Following":p.follow_status==="pending"?"Requested":"Follow"}</button>`:""}</div>`).join("")||'<div class="empty-note">No one here yet.</div>';
+    if(tab==="followers"||tab==="following") markup=items.map(p=>`<div class="profile-person-row">${socialAvatarLink(p)}<div><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></div><button class="btn btn-outline btn-small" type="button" data-open-social-user="${esc(p.username)}">View profile</button>${p.id!==currentUser?.uid?`<button class="btn btn-primary btn-small" type="button" data-profile-follow="${esc(p.username)}" data-follow-status="${esc(p.follow_status||"")}">${p.follow_status==="active"?"Following":p.follow_status==="pending"?"Requested":"Follow"}</button>`:""}</div>`).join("")||'<div class="empty-note">No one here yet.</div>';
     else if(tab==="replies") markup=items.map(item=>`<article class="profile-reply-card"><p>${esc(item.content)}</p><small>Commented on a post · ${esc(socialTime(item.created_at))}</small></article>`).join("")||'<div class="empty-note">No replies yet.</div>';
     else markup=items.map(renderSocialPost).join("")||'<div class="empty-note">Nothing to show in this section yet.</div>';
     if(reset)host.innerHTML=markup;else host.insertAdjacentHTML("beforeend",markup);
@@ -1453,13 +1461,27 @@ async function runDiscoveryManually() {
   finally { button.disabled = false; button.textContent = "Run discovery now ↻"; }
 }
 
+function setExploreLoading(mode, status = "Preparing your opportunity index", detail = "Collecting public listings and organising the directory before it opens.") {
+  exploreLoadingMode = mode;
+  const layer = $("#exploreLoadingScreen"), content = $("#opportunitiesContent"), title = $("#exploreLoadingStatus"), copy = $("#exploreLoadingDetail"), retry = $("#retryExploreLoad");
+  if (!layer || !content) return;
+  const ready = mode === "ready";
+  layer.hidden = ready;
+  content.hidden = !ready;
+  if (title) title.textContent = status;
+  if (copy) copy.textContent = detail;
+  if (retry) retry.hidden = mode !== "error";
+  layer.classList.toggle("is-error", mode === "error");
+  layer.classList.toggle("is-loading", mode === "loading");
+}
+
 function updateEventAccessUI() {
   // Public opportunity discovery is intentionally available before sign-in.
   const homeContent = $("#homeEventsContent"); const homeGate = $("#homeEventsSignInGate");
   const directoryContent = $("#opportunitiesContent"); const directoryGate = $("#opportunitiesSignInGate");
   if (homeContent) homeContent.hidden = false;
   if (homeGate) homeGate.hidden = true;
-  if (directoryContent) directoryContent.hidden = false;
+  if (directoryContent) directoryContent.hidden = !opportunityIndexReady;
   if (directoryGate) directoryGate.hidden = true;
 }
 
@@ -1605,7 +1627,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
   // Public catalogue reads do not require an account; personal saves still do.
   if (!db) {
     if (grid) grid.innerHTML = '<div class="loading-card">Connect Supabase to load real opportunities. No sample events are bundled with this website.</div>';
-    $("#eventGridAll").innerHTML = '<div class="loading-card">Connect Supabase to load the live opportunity directory.</div>';
+    if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">Connect Supabase to load the live opportunity directory.</div>';
+    setExploreLoading("error", "The opportunity index is not connected", "Add the public Supabase web configuration and apply the public catalogue read policy, then retry.");
     return;
   }
   updateEventAccessUI();
@@ -1618,12 +1641,14 @@ async function loadEvents({ forceRefresh = false } = {}) {
   if (cached && !cached.some(event => isPublicOpportunity(event) && isActiveOpportunity(event))) cached = null;
   if (cached) {
     opportunityIndexReady = true;
+    setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
     displayOpportunityRecords(cached, { visibleCount: visibleBeforeLoad });
     const hint = $("#allOpportunityHint");
     if (hint) hint.textContent = `Complete local index · ${events.length.toLocaleString()} active opportunities. Filters and search run instantly on this list.`;
   } else {
     opportunityIndexReady = false;
+    setExploreLoading("loading", "Finding fresh opportunities", "Reading the public catalogue, removing duplicates and preparing search filters.");
     setOpportunityFiltersBusy(true);
     if (grid) grid.innerHTML = '<div class="opportunity-loading"><span class="opportunity-loading-orbit">✦</span><strong>Finding fresh opportunities</strong><p>Loading the public directory in the background. You can keep browsing while it updates.</p><div class="opportunity-loading-track"><i></i></div><small>Connecting to opportunity sources…</small></div>';
     if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">Loading every public opportunity before enabling filters…</div>';
@@ -1633,7 +1658,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
   eventsLoadInProgress = true;
   const hint = $("#allOpportunityHint");
   const loadedNumber = $("#opportunityLoadedNumber");
-  if (hint && !cached) hint.textContent = "Loading the opportunity universe… the home preview will appear as soon as the first complete index is ready.";
+  if (hint && !cached) hint.textContent = "Loading the complete opportunity universe… Explore opens when the full public index is ready.";
   if (loadedNumber && !cached) loadedNumber.textContent = "…";
   updateOpportunityPager();
   try {
@@ -1652,7 +1677,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
           return { id: docSnap.id, ...data, firstSeenAt: data.firstSeenAt || data.ingestedAt || docSnap.__cursorCreatedAt || data.createdAt };
         });
         displayOpportunityRecords(batchRecords, { visibleCount: visibleBeforeLoad });
-        if (hint) hint.textContent = `Preview ready · ${events.length.toLocaleString()} active opportunities found so far. Loading the complete index…`;
+        setExploreLoading("loading", "Collecting public opportunities", `${Number(progress.loaded || 0).toLocaleString()} records fetched so far. The directory opens after the complete index is ready.`);
+        if (hint) hint.textContent = `Loading the complete index · ${events.length.toLocaleString()} active opportunities found so far.`;
         if (loadedNumber) loadedNumber.textContent = Number(progress.loaded || 0).toLocaleString();
       },
       onProgress: (loaded, total) => {
@@ -1660,6 +1686,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
         const formattedLoaded = Number(loaded || 0).toLocaleString();
         const formattedTotal = Number.isFinite(total) ? Number(total).toLocaleString() : "…";
         if (loadedNumber) loadedNumber.textContent = formattedLoaded;
+        setExploreLoading("loading", "Organising the opportunity index", `${formattedLoaded} of ${formattedTotal} records loaded. Search and filters will unlock when the full index is ready.`);
         if (hint) hint.textContent = `Indexing public opportunities · ${formattedLoaded} of ${formattedTotal} records loaded…`;
       }
     });
@@ -1669,6 +1696,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
     });
     displayOpportunityRecords(records, { visibleCount: visibleBeforeLoad });
     opportunityIndexReady = true;
+    setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
     writeOpportunityCache(events);
     if (hint) hint.textContent = `Complete local index · ${events.length.toLocaleString()} active opportunities. Search and every filter now run instantly without another request.`;
@@ -1678,26 +1706,22 @@ async function loadEvents({ forceRefresh = false } = {}) {
     if (stale?.length) {
       displayOpportunityRecords(stale, { visibleCount: visibleBeforeLoad });
       opportunityIndexReady = true;
+      setExploreLoading("ready", "Showing your saved opportunity index", "The latest refresh could not complete, so the last complete local catalogue is available.");
       setOpportunityFiltersBusy(false);
       if (hint) hint.textContent = `Showing the last complete local index · ${events.length.toLocaleString()} active opportunities. Live refresh failed.`;
       toast("Live refresh failed. Your last complete opportunity index is available offline.");
     } else {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
-      if (events.length) {
-        if (grid) renderEvents();
-        if ($("#eventGridAll")) $("#eventGridAll").innerHTML = `<div class="loading-card">Showing ${events.length.toLocaleString()} opportunities from the first batch. The rest could not be loaded. Check public catalogue permissions and refresh to retry.</div>`;
-        if (hint) hint.textContent = `Partial catalogue · ${events.length.toLocaleString()} active opportunities loaded. Search and filters will unlock when the full index is available.`;
-      } else {
-        if (grid) grid.innerHTML = '<div class="loading-card">Could not load opportunities. Check your connection and public catalogue permissions, then refresh.</div>';
-        if ($("#eventGridAll")) $("#eventGridAll").innerHTML = '<div class="loading-card">The public opportunity directory could not be loaded. Please refresh to retry.</div>';
-        if (hint) hint.textContent = "The public catalogue could not be loaded. Check the Supabase public-read policy.";
-      }
+      setExploreLoading("error", "We couldn't finish loading the directory", events.length
+        ? `${events.length.toLocaleString()} records arrived, but the full catalogue could not be confirmed. Check the public-read policy and try again.`
+        : "Check your connection and the Supabase public catalogue permissions, then retry. No incomplete directory will be presented as the full index.");
+      if (hint) hint.textContent = "The full public catalogue could not be loaded. Retry after checking the connection and public-read policy.";
     }
   } finally {
     eventsLoadInProgress = false;
     lastOpportunityRefreshAt = Date.now();
-    if (opportunityIndexReady) setOpportunityFiltersBusy(false);
+    if (opportunityIndexReady) { setOpportunityFiltersBusy(false); setExploreLoading("ready"); renderEvents(); }
     updateOpportunityPager();
   }
 }
@@ -2369,6 +2393,16 @@ function updateReplyPreview() {
   preview.hidden = !message;
   if (message) { $("#replyAuthor").textContent = message.authorUid === currentUser?.uid ? "yourself" : (message.authorName || "member"); $("#replyText").textContent = message.deleted ? "Deleted message" : (message.text || message.attachment?.name || "Attachment"); }
 }
+function chatDayLabel(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return "";
+  const today = new Date(); today.setHours(0,0,0,0);
+  const target = new Date(date); target.setHours(0,0,0,0);
+  const days = Math.round((today - target) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString(undefined, { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+}
 function renderMessages(messages, options = {}) {
   const animateIds = options.animateIds instanceof Set ? options.animateIds : new Set();
   const term = $("#messageSearch")?.value.trim().toLowerCase() || "";
@@ -2379,8 +2413,13 @@ function renderMessages(messages, options = {}) {
   if ($("#messageSearchCount")) $("#messageSearchCount").textContent = term ? `${visible.length} matches` : `${messages.length} messages`;
   if (!visible.length) { box.innerHTML = `<div class="empty-note message-empty">${term ? "No messages match your search." : "This is the beginning of this chat. Say hello 👋"}</div>`; return; }
   const prefs = getChatPreferences(); const starred = new Set(prefs.starred || []);
+  let previousDay = "";
   box.innerHTML = visible.map(m => {
-    const mine = m.authorUid === currentUser?.uid; const created = tsMillis(m.createdAt); const time = created ? new Date(created).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Sending…";
+    const mine = m.authorUid === currentUser?.uid; const created = tsMillis(m.createdAt); const messageDate = created ? new Date(created) : null; const dayKey = messageDate ? `${messageDate.getFullYear()}-${messageDate.getMonth()}-${messageDate.getDate()}` : "";
+    const separator = dayKey && dayKey !== previousDay ? `<div class="message-date-separator"><span>${esc(chatDayLabel(created))}</span></div>` : "";
+    previousDay = dayKey || previousDay;
+    const time = created ? messageDate.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Sending…";
+    const fullTime = created ? messageDate.toLocaleString() : "Message is being sent";
     const canEdit = mine && !m.deleted && created && Date.now() - created <= 15*60*1000;
     const reply = m.replyTo ? `<div class="message-reply-quote"><b>${esc(m.replyTo.authorName || "Reply")}</b><span>${esc(m.replyTo.text || "Original message")}</span></div>` : "";
     let attachment = "";
@@ -2403,7 +2442,7 @@ function renderMessages(messages, options = {}) {
     const messageText = m.sharedItem ? "" : (m.deleted ? '<span class="deleted-message">This message was deleted.</span>' : esc(m.text || ""));
     const shared = m.sharedItem ? `<div class="chat-shared-card"><span class="chat-shared-kicker">${esc(m.sharedItem.type || "Shared item")} · HACKTHETA BY KYZEPT.AI</span><b>${esc(m.sharedItem.title || "Shared update")}</b><small>${esc(m.sharedItem.description || "Open this shared item.")}</small>${Array.isArray(m.sharedItem.details) && m.sharedItem.details.length ? `<span class="chat-shared-details">${m.sharedItem.details.slice(0,4).map(row => `<i><b>${esc(row.label || "")}</b> ${esc(row.value || "")}</i>`).join("")}</span>` : ""}<span class="chat-shared-links"><a href="${esc(validUrl(m.sharedItem.url) || "/")}" target="_blank" rel="noopener noreferrer">Official website ↗</a><a href="${esc(validUrl(m.sharedItem.hackthetaUrl) || `${location.origin}/opportunities`)}" target="_blank" rel="noopener noreferrer">Open on HackTheta ↗</a></span></div>` : "";
     const forwarded = m.forwarded ? '<small class="message-forwarded">↪ Forwarded</small>' : "";
-    return `<article class="message-row ${mine ? "mine" : "theirs"} ${animateIds.has(m.id) ? "is-new" : ""}" data-message-row="${esc(m.id)}"><div class="message-bubble">${!mine?`<button type="button" class="message-author-button" data-view-message-author="${esc(m.authorUid || "")}">${esc(m.authorName || "Teammate")} <span>↗</span></button>`:""}${forwarded}${reply}${shared}${attachment}${messageText?`<p>${messageText}</p>`:""}<div class="message-meta"><time>${esc(time)}${m.edited ? " · edited" : ""}</time>${status}</div>${reactionHtml}${isPinnedHere?'<small class="message-pinned-label">⌖ Pinned on this device</small>':""}<div class="message-hover-actions"><button type="button" data-reply-message="${esc(m.id)}" title="Reply">↩</button><button type="button" data-pin-message="${esc(m.id)}" title="Pin on this device">${isPinnedHere?"⌖":"♧"}</button><button type="button" data-react-message="${esc(m.id)}" data-emoji="👍" title="React">☺</button><button type="button" data-copy-message="${esc(m.id)}" title="Copy">▢</button><button type="button" data-star-message="${esc(m.id)}" title="Star">${starred.has(`${activeConversationId}:${m.id}`)?"★":"☆"}</button>${mine&&canEdit?`<button type="button" data-edit-message="${esc(m.id)}" title="Edit">✎</button>`:""}${!mine?`<button type="button" data-report-message="${esc(m.id)}" title="Report message">⚑</button>`:""}<button type="button" data-delete-message="${esc(m.id)}" title="Delete for me or everyone">⌫</button><button type="button" data-forward-message="${esc(m.id)}" title="Forward">↗</button></div></div></article>`;
+    return `${separator}<article class="message-row ${mine ? "mine" : "theirs"} ${animateIds.has(m.id) ? "is-new" : ""}" data-message-row="${esc(m.id)}"><div class="message-bubble">${!mine?`<button type="button" class="message-author-button" data-view-message-author="${esc(m.authorUid || "")}">${esc(m.authorName || "Teammate")} <span>↗</span></button>`:""}${forwarded}${reply}${shared}${attachment}${messageText?`<p>${messageText}</p>`:""}<div class="message-meta"><time datetime="${messageDate ? messageDate.toISOString() : ""}" title="${esc(fullTime)}">${esc(time)}${m.edited ? " · edited" : ""}</time>${status}</div>${reactionHtml}${isPinnedHere?'<small class="message-pinned-label">⌖ Pinned on this device</small>':""}<div class="message-hover-actions"><button type="button" data-reply-message="${esc(m.id)}" title="Reply">↩</button><button type="button" data-pin-message="${esc(m.id)}" title="Pin on this device">${isPinnedHere?"⌖":"♧"}</button><button type="button" data-react-message="${esc(m.id)}" data-emoji="👍" title="React">☺</button><button type="button" data-copy-message="${esc(m.id)}" title="Copy">▢</button><button type="button" data-star-message="${esc(m.id)}" title="Star">${starred.has(`${activeConversationId}:${m.id}`)?"★":"☆"}</button>${mine&&canEdit?`<button type="button" data-edit-message="${esc(m.id)}" title="Edit">✎</button>`:""}${!mine?`<button type="button" data-report-message="${esc(m.id)}" title="Report message">⚑</button>`:""}<button type="button" data-delete-message="${esc(m.id)}" title="Delete for me or everyone">⌫</button><button type="button" data-forward-message="${esc(m.id)}" title="Forward">↗</button></div></div></article>`;
   }).join("");
   box.querySelectorAll("[data-view-message-author]").forEach(b => b.onclick = () => { if (b.dataset.viewMessageAuthor) viewMember(b.dataset.viewMessageAuthor); });
   box.querySelectorAll("[data-edit-message]").forEach(b => b.onclick = () => editMessage(b.dataset.editMessage));
@@ -4709,7 +4748,22 @@ async function applyAiActions() {
 function readAppPrefs(){try{return JSON.parse(localStorage.getItem("hackverse-app-preferences")||"{}");}catch{return {};}}
 function applyAppPrefs(){const p=readAppPrefs();const theme=p.theme||localStorage.getItem("hackverse-theme")||"dark";document.body.classList.toggle("light",theme==="light");document.documentElement.style.colorScheme=theme==="light"?"light":"dark";const themeMeta=document.querySelector('meta[name="theme-color"]');if(themeMeta)themeMeta.content=theme==="light"?"#FFFFFF":"#222222";const toggle=$("#themeToggle");if(toggle){toggle.setAttribute("aria-label",theme==="light"?"Switch to dark mode":"Switch to light mode");toggle.title=theme==="light"?"Switch to dark mode":"Switch to light mode";}document.body.classList.toggle("reduce-motion",p.motion==="reduced"||p.reduceMotion===true);document.body.classList.toggle("text-large",p.textSize==="large");document.body.classList.toggle("text-larger",p.textSize==="larger");document.body.dataset.fontFamily=p.fontFamily||"dm";}
 function saveAppPrefs(){const p={theme:$("#settingTheme").value,motion:$("#settingMotion").value,fontFamily:$("#settingFontFamily").value,reduceMotion:$("#prefReduceMotion").checked,textSize:$("#settingTextSize").value,inApp:$("#prefInApp").checked,desktop:$("#prefDesktop").checked,opportunity:$("#prefOpportunity").checked,sound:$("#prefSound").checked};localStorage.setItem("hackverse-app-preferences",JSON.stringify(p));localStorage.setItem("hackverse-theme",p.theme);applyAppPrefs();renderNotificationCenter();$("#settingsSaveStatus").textContent="Preferences saved just now.";if(p.desktop&&"Notification" in window&&Notification.permission==="default")Notification.requestPermission().then(result=>{if(result!=="granted"){const next=readAppPrefs();next.desktop=false;localStorage.setItem("hackverse-app-preferences",JSON.stringify(next));$("#prefDesktop").checked=false;toast("Browser notifications were not allowed.");}});}
-function loadSettingsUI(){const p=readAppPrefs();$("#settingTheme").value=p.theme||localStorage.getItem("hackverse-theme")||(document.body.classList.contains("light")?"light":"dark");$("#settingMotion").value=p.motion||"full";$("#settingFontFamily").value=p.fontFamily||"dm";$("#prefReduceMotion").checked=Boolean(p.reduceMotion);$("#settingTextSize").value=p.textSize||"normal";$("#prefInApp").checked=p.inApp!==false;$("#prefDesktop").checked=Boolean(p.desktop);$("#prefOpportunity").checked=p.opportunity!==false;$("#prefSound").checked=Boolean(p.sound);$("#settingsAccountName").textContent=publicProfile?.displayName||currentUser?.displayName||"Guest session";$("#settingsAccountEmail").textContent=currentUser?.email||"Sign in to manage your account.";$("#settingProfileVisibility").value=publicProfile?.profileVisibility||"public";}
+async function saveNetworkCountPrivacy(visible) {
+  if (!requireAccount()) return;
+  const toggle = $("#settingShowNetworkCounts");
+  if (toggle) toggle.disabled = true;
+  try {
+    const result = await socialRequest("profile-network-privacy", { showNetworkCounts: Boolean(visible) });
+    if (publicProfilePageData?.profile) publicProfilePageData.profile.show_network_counts = result.show_network_counts;
+    if (toggle) toggle.checked = result.show_network_counts !== false;
+    toast(result.show_network_counts === false ? "Follower and following counts are now hidden on your public profile." : "Your network counts are visible on your public profile.");
+  } catch (error) {
+    if (toggle) toggle.checked = !visible;
+    toast(error.message.includes("show_network_counts") ? "Apply supabase-profile-network-privacy-v24.sql in Supabase, then try again." : error.message);
+  } finally { if (toggle) toggle.disabled = false; }
+}
+function loadSettingsUI(){const p=readAppPrefs();$("#settingTheme").value=p.theme||localStorage.getItem("hackverse-theme")||(document.body.classList.contains("light")?"light":"dark");$("#settingMotion").value=p.motion||"full";$("#settingFontFamily").value=p.fontFamily||"dm";$("#prefReduceMotion").checked=Boolean(p.reduceMotion);$("#settingTextSize").value=p.textSize||"normal";$("#prefInApp").checked=p.inApp!==false;$("#prefDesktop").checked=Boolean(p.desktop);$("#prefOpportunity").checked=p.opportunity!==false;$("#prefSound").checked=Boolean(p.sound);$("#settingsAccountName").textContent=publicProfile?.displayName||currentUser?.displayName||"Guest session";$("#settingsAccountEmail").textContent=currentUser?.email||"Sign in to manage your account.";$("#settingProfileVisibility").value=publicProfile?.profileVisibility||"public";const networkToggle=$("#settingShowNetworkCounts");if(networkToggle)networkToggle.checked=publicProfilePageData?.profile?.show_network_counts!==false;void loadNetworkCountPrivacySetting();}
+async function loadNetworkCountPrivacySetting(){const toggle=$("#settingShowNetworkCounts");if(!toggle||!currentUser)return;try{const result=await socialRequest("profile-network-privacy-get",{});toggle.checked=result.show_network_counts!==false;}catch(error){console.warn("Could not load profile network visibility preference:",error?.message||error);}}
 function upcomingSavedDeadlines(){if(!currentUser||readAppPrefs().opportunity===false)return [];const now=Date.now();return events.filter(e=>savedIds.has(e.id)).map(e=>({...e,deadlineMs:tsMillis(e.registrationDeadline)})).filter(e=>e.deadlineMs>now&&e.deadlineMs<=now+14*86400000).sort((a,b)=>a.deadlineMs-b.deadlineMs);}
 function notifyUpcomingDeadlines(){const prefs=readAppPrefs();if(!currentUser||!prefs.desktop||!("Notification" in window)||Notification.permission!=="granted")return;for(const e of upcomingSavedDeadlines()){const key=`hv-deadline-notified-${currentUser.uid}-${e.id}`;const stamp=String(e.deadlineMs);if(localStorage.getItem(key)===stamp)continue;localStorage.setItem(key,stamp);try{const days=Math.max(0,Math.ceil((e.deadlineMs-Date.now())/86400000));const n=new Notification("Saved opportunity deadline",{body:`${e.title||"A saved opportunity"} closes in ${days} day${days===1?"":"s"}.`,tag:`deadline-${e.id}`});n.onclick=()=>{window.focus();navigateToRoute("opportunities");viewEvent(e.id);};}catch{}}}
 function renderNotificationCenter(){
@@ -4933,7 +4987,7 @@ function handleRoute({ force = false } = {}) {
   const routeKey = `${pathname}|${currentUser?.uid || ""}`;
   const freshRoute = force || routeKey !== lastRouteKey;
   lastRouteKey = routeKey;
-  const requiresMember = view !== "home";
+  const requiresMember = !["home", "opportunities"].includes(view);
   const blocked = requiresMember && !currentUser;
   $("#routeAccessGate").hidden = !blocked;
   $$('[data-view]').forEach(el => {
@@ -4963,7 +5017,13 @@ function handleRoute({ force = false } = {}) {
   document.title = `${titles[view] || "HackTheta"} — HackTheta`;
   if (freshRoute) window.scrollTo({ top: 0, behavior: "auto" });
   if (blocked || !freshRoute) return;
-  if (view === "opportunities") { updateEventAccessUI(); if (currentUser) renderEvents(); }
+  if (view === "opportunities") {
+    updateEventAccessUI();
+    if (opportunityIndexReady) setExploreLoading("ready");
+    else if (eventsLoadInProgress) setExploreLoading("loading", "Preparing your opportunity index", "The complete public catalogue is being loaded before filters become available.");
+    else void loadEvents();
+    if (opportunityIndexReady) renderEvents();
+  }
   if (view === "feed") void loadBuilderFeed();
   if (view === "posts") void loadSocialFeed({ reset: true });
   if (view === "news") void loadTechNews();
@@ -4979,7 +5039,45 @@ function handleRoute({ force = false } = {}) {
   if (view === "pitch-arena") void loadPitchArena();
 }
 
+let activeLeaderboardCategory = "all";
+async function loadLeaderboard(category = activeLeaderboardCategory) {
+  activeLeaderboardCategory = ["all","builds","community","hackathons"].includes(category) ? category : "all";
+  const list = $("#leaderboardList");
+  if (!list) return;
+  list.innerHTML = '<div class="leaderboard-loading"><span class="loader-ring loader-ring-a"></span><b>Loading verified builder points…</b></div>';
+  try {
+    const result = await socialRequest("leaderboard", { category: activeLeaderboardCategory });
+    const rows = result.rows || [];
+    if (!rows.length) { list.innerHTML = '<div class="empty-note">No public builder scores are available yet. Publish a build, contribute to the community or add your hackathon achievements.</div>'; return; }
+    list.innerHTML = rows.map(row => `<button type="button" class="leaderboard-row ${Number(row.leaderboard_rank) <= 3 ? "is-top-three" : ""}" data-leaderboard-profile="${esc(row.username)}"><span class="leaderboard-rank">${Number(row.leaderboard_rank) < 10 ? `0${Number(row.leaderboard_rank)}` : Number(row.leaderboard_rank)}</span><span class="leaderboard-avatar">${row.avatar_url ? `<img src="${esc(validUrl(row.avatar_url))}" alt="" loading="lazy">` : esc((row.display_name || "B").trim().slice(0,1).toUpperCase())}</span><span class="leaderboard-person"><b>${esc(row.display_name || row.username)}</b><small>@${esc(row.username)} · ${Number(row.builds||0)} builds · ${Number(row.hackathons||0)} hackathons</small></span><span class="leaderboard-score"><b>${Number(row.category_score||0).toLocaleString()}</b><small>POINTS</small></span></button>`).join("");
+    list.querySelectorAll("[data-leaderboard-profile]").forEach(button => button.addEventListener("click", () => navigateToProfile(button.dataset.leaderboardProfile)));
+  } catch (error) {
+    const message = /get_hacktheta_leaderboard|function.*does not exist|schema cache/i.test(error.message)
+      ? 'The leaderboard database function is not installed yet. Run supabase-leaderboard-v24.sql in the Supabase SQL Editor, then refresh this view.'
+      : error.message;
+    list.innerHTML = `<div class="empty-note">${esc(message)}</div>`;
+  }
+}
+function setMessageWorkspaceView(view) {
+  const leaderboard = view === "leaderboard";
+  const chat = $("#chatWorkspacePanel"), panel = $("#leaderboardPanel");
+  if (chat) chat.hidden = leaderboard;
+  if (panel) panel.hidden = !leaderboard;
+  $("#messagesViewTab")?.classList.toggle("active", !leaderboard);
+  $("#leaderboardViewTab")?.classList.toggle("active", leaderboard);
+  $("#messagesViewTab")?.setAttribute("aria-selected", String(!leaderboard));
+  $("#leaderboardViewTab")?.setAttribute("aria-selected", String(leaderboard));
+  if (leaderboard) void loadLeaderboard(activeLeaderboardCategory);
+}
+
 function bindUI() {
+  $$('[data-message-view]').forEach(button => button.addEventListener("click", () => setMessageWorkspaceView(button.dataset.messageView)));
+  $$('[data-leaderboard-category]').forEach(button => button.addEventListener("click", () => {
+    activeLeaderboardCategory = button.dataset.leaderboardCategory;
+    $$('[data-leaderboard-category]').forEach(item => item.classList.toggle("active", item === button));
+    void loadLeaderboard(activeLeaderboardCategory);
+  }));
+  $("#settingShowNetworkCounts")?.addEventListener("change", event => void saveNetworkCountPrivacy(event.target.checked));
   const bootSplash = $("#hvBootSplash");
   if (bootSplash) {
     let pageReady = document.readyState === "complete";
@@ -5131,7 +5229,9 @@ function bindUI() {
 
   $("#clearEventFilters").onclick=()=>{["#eventSearch","#eventSkill"].forEach(id=>$(id).value="");["#eventCategory","#eventCountry","#eventEligibility","#eventRegion","#eventMode","#eventTrack","#eventSource","#eventLevel","#eventCost","#eventDeadline","#eventSort"].forEach(id=>{const el=$(id);if(el)el.value=id==="#eventSort"?"newest":"all";});allEventsVisible=24;renderEvents();syncDiscoveryCardStates();};
   $("#loadMoreEvents").onclick=showMoreOpportunities;
-  $("#refreshEventsBtn").onclick = () => loadEvents({ forceRefresh: true });
+  const refreshHomeEvents = $("#refreshEventsBtn");
+  if (refreshHomeEvents) refreshHomeEvents.onclick = () => loadEvents({ forceRefresh: true });
+  $("#retryExploreLoad")?.addEventListener("click", () => { void loadEvents({ forceRefresh: true }); });
   // Refresh cached opportunities only when the user returns to a relevant route
   // and the last successful hydration is old. No background polling or duplicate reads.
   const refreshOpportunityFeed = async () => {

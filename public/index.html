@@ -5,20 +5,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#3E5F4D">
-  <meta name="description" content="Discover hackathons, meet collaborators, message your team, and showcase what you build with HackTheta.">
+  <meta name="description" content="Discover opportunities, meet builders, collaborate with your team and showcase what you build on HackTheta by Kyzept.ai.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="HackTheta — Discover. Connect. Build.">
+  <meta property="og:description" content="One workspace for opportunities, builders, collaboration and the projects you create.">
+  <meta property="og:image" content="/kyzept-symbol-green.png">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/png" href="/kyzept-symbol-green.png">
   <title>HackTheta — Discover. Team up. Build.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://esm.sh" crossorigin>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="modulepreload" href="/app.js">
   <link rel="modulepreload" href="/data-layer.js">
   <link rel="modulepreload" href="/supabase-config.js">
   <link rel="modulepreload" href="https://esm.sh/@supabase/supabase-js@2" crossorigin>
   <link rel="stylesheet" href="/hacktheta-v22.9.css">
   <link rel="stylesheet" href="/hacktheta-v23.3-polish.css">
+  <link rel="stylesheet" href="/hacktheta-v24-professional.css">
 </head>
 <body>
+  <a class="skip-link" href="#top">Skip to main content</a>
   <div class="kyzept-bg-text" aria-hidden="true">
     <span class="kyzept-bg-primary">KYZEPT.AI</span>
     <span class="kyzept-bg-mantra kyzept-bg-mantra-top">DISCOVER&nbsp;&nbsp;·&nbsp;&nbsp;CONNECT&nbsp;&nbsp;·&nbsp;&nbsp;BUILD</span>
@@ -65,7 +73,7 @@
     </div>
   </header>
 
-  <main id="top">
+  <main id="top" tabindex="-1">
     <section id="routeAccessGate" class="route-access-gate wrap" hidden aria-live="polite">
       <div class="route-access-mark">H</div>
       <div><span class="eyebrow">MEMBERS ONLY</span><h1>Sign in to unlock HackTheta.</h1><p>Community, messaging, opportunities, your profile, AI Chatbot and AI Wish are available to signed-in members.</p></div>
@@ -96,31 +104,109 @@
 
 
 
-    <section class="section wrap home-capabilities" data-view="home" aria-labelledby="capabilitiesTitle">
-      <div class="section-heading"><div><div class="eyebrow">ONE WORKSPACE. EVERY BUILDING BLOCK.</div><h2 id="capabilitiesTitle">Everything builders need, <span class="gradient-text">in one place.</span></h2><p class="muted">HackTheta is more than a hackathon directory: discover, collaborate, learn, practise and showcase your work.</p></div><a class="btn btn-outline" href="#discover">Preview opportunities ↗</a></div>
-      <div class="capability-grid capability-grid-illustrated">
-        <a class="capability-card capability-opportunities" href="/opportunities"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><defs><linearGradient id="oppA" x1="0" x2="1"><stop stop-color="#75edb8"/><stop offset="1" stop-color="#8da7ff"/></linearGradient></defs><rect x="30" y="26" width="144" height="101" rx="17" fill="url(#oppA)" opacity=".23"/><rect x="45" y="16" width="144" height="101" rx="17" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><rect x="61" y="40" width="80" height="9" rx="4.5" fill="currentColor" opacity=".75"/><rect x="61" y="59" width="105" height="6" rx="3" fill="currentColor" opacity=".25"/><rect x="61" y="73" width="75" height="6" rx="3" fill="currentColor" opacity=".25"/><circle cx="172" cy="103" r="25" fill="#75edb8"/><path d="m160 103 8 8 16-19" fill="none" stroke="#12352b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="m191 24 5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z" fill="#f6c66d"/></svg></span><span class="capability-index">01 / DISCOVER</span><b>Opportunity discovery</b><p>One live index for hackathons, internships, scholarships, courses and the next big opportunity.</p><small>Explore opportunities <i>↗</i></small></a>
-        <a class="capability-card capability-team" href="/people"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><circle cx="119" cy="62" r="26" fill="#8da7ff" opacity=".25"/><circle cx="119" cy="53" r="17" fill="#8da7ff"/><path d="M80 121c3-26 16-39 39-39s36 13 39 39" fill="#8da7ff" opacity=".5"/><circle cx="54" cy="75" r="15" fill="#75edb8"/><path d="M27 123c2-20 11-31 27-31s25 11 27 31" fill="#75edb8" opacity=".6"/><circle cx="184" cy="75" r="15" fill="#f6c66d"/><path d="M157 123c2-20 11-31 27-31s25 11 27 31" fill="#f6c66d" opacity=".6"/><path d="M75 45 97 33m48 0 21 12M79 88l22-11m38 0 22 11" stroke="currentColor" stroke-width="2" stroke-dasharray="4 6" opacity=".5"/><path d="M112 20h14m-7-7v14" stroke="#75edb8" stroke-width="3" stroke-linecap="round"/></svg></span><span class="capability-index">02 / CONNECT</span><b>AI team builder</b><p>Find collaborators by skills, roles, availability and project fit. Build teams with complementary strengths.</p><small>Meet builders <i>↗</i></small></a>
-        <a class="capability-card capability-community" href="/messages"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><path d="M30 31h116a15 15 0 0 1 15 15v52a15 15 0 0 1-15 15H91l-27 19v-19H30a15 15 0 0 1-15-15V46a15 15 0 0 1 15-15" fill="#75edb8" opacity=".23"/><path d="M37 45h101m-101 19h75m-75 19h89" stroke="#75edb8" stroke-width="7" stroke-linecap="round"/><path d="M132 18h74a14 14 0 0 1 14 14v37a14 14 0 0 1-14 14h-8v17l-22-17h-44a14 14 0 0 1-14-14V32a14 14 0 0 1 14-14" fill="#8da7ff" opacity=".65"/><circle cx="151" cy="51" r="4" fill="#17223a"/><circle cx="169" cy="51" r="4" fill="#17223a"/><circle cx="187" cy="51" r="4" fill="#17223a"/></svg></span><span class="capability-index">03 / COLLABORATE</span><b>Community & messaging</b><p>Keep conversations, project groups, files and ideas together in a workspace built for teams.</p><small>Open messages <i>↗</i></small></a>
-        <a class="capability-card capability-showcase" href="/feed"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><rect x="36" y="18" width="135" height="110" rx="15" fill="#f6c66d" opacity=".2"/><rect x="51" y="31" width="135" height="95" rx="13" fill="none" stroke="currentColor" stroke-width="2" opacity=".45"/><rect x="66" y="45" width="59" height="37" rx="8" fill="#75edb8"/><path d="m84 71 12-13 10 8 9-11 12 15" stroke="#14372b" stroke-width="3" fill="none"/><rect x="66" y="93" width="91" height="6" rx="3" fill="currentColor" opacity=".4"/><rect x="66" y="105" width="60" height="5" rx="2.5" fill="currentColor" opacity=".24"/><path d="m182 22 5 12 13 1-10 8 3 13-11-7-11 7 3-13-10-8 13-1z" fill="#f6c66d"/></svg></span><span class="capability-index">04 / SHOWCASE</span><b>Build showcase</b><p>Share demos, repositories, progress updates and portfolio work so your effort gets noticed.</p><small>Explore builds <i>↗</i></small></a>
-        <a class="capability-card capability-career" href="/career"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><rect x="36" y="27" width="111" height="97" rx="13" fill="#8da7ff" opacity=".2"/><rect x="52" y="15" width="111" height="97" rx="13" fill="none" stroke="currentColor" stroke-width="2" opacity=".4"/><rect x="70" y="35" width="48" height="7" rx="3.5" fill="currentColor" opacity=".7"/><rect x="70" y="52" width="75" height="5" rx="2.5" fill="currentColor" opacity=".25"/><rect x="70" y="66" width="60" height="5" rx="2.5" fill="currentColor" opacity=".25"/><rect x="70" y="80" width="71" height="5" rx="2.5" fill="currentColor" opacity=".25"/><circle cx="174" cy="91" r="31" fill="#75edb8"/><path d="M174 72v20l14 8" stroke="#133b2e" stroke-width="4" stroke-linecap="round"/><path d="m166 39 8-12 8 12" stroke="#f6c66d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="capability-index">05 / GROW</span><b>Career match</b><p>Understand role fit, spot skill gaps and turn your resume into a practical growth roadmap.</p><small>Explore career match <i>↗</i></small></a>
-        <a class="capability-card capability-pitch" href="/pitch-arena"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><circle cx="118" cy="73" r="54" fill="#8da7ff" opacity=".16"/><circle cx="118" cy="73" r="39" fill="none" stroke="#8da7ff" stroke-width="3" stroke-dasharray="6 7"/><path d="m104 53 39 20-39 20z" fill="#8da7ff"/><path d="M43 32v27m-13-14h26M186 103v20m-10-10h20" stroke="#75edb8" stroke-width="4" stroke-linecap="round"/><path d="m190 28 5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2z" fill="#f6c66d"/></svg></span><span class="capability-index">06 / PRACTISE</span><b>AI pitch arena</b><p>Rehearse your story, face sharper questions and get structured feedback before demo day.</p><small>Practise your pitch <i>↗</i></small></a>
-        <a class="capability-card capability-wish" href="/aiwish"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><path d="M120 17 137 56l42 5-31 29 9 42-37-22-37 22 9-42-31-29 42-5z" fill="#f6c66d" opacity=".25"/><path d="M120 35 132 64l31 4-23 21 7 31-27-16-27 16 7-31-23-21 31-4z" fill="#f6c66d"/><circle cx="43" cy="45" r="7" fill="#75edb8"/><circle cx="190" cy="111" r="9" fill="#8da7ff"/><path d="m55 101 12-12 12 12m87-67 9 9 9-9" stroke="currentColor" stroke-width="3" fill="none" opacity=".55"/></svg></span><span class="capability-index">07 / IMAGINE</span><b>AI Wish</b><p>Describe a goal in plain language, review the plan and approve supported actions before they run.</p><small>Make a wish <i>↗</i></small></a>
-        <a class="capability-card capability-news" href="/news"><span class="capability-art" aria-hidden="true"><svg viewBox="0 0 240 150"><rect x="32" y="22" width="150" height="106" rx="13" fill="#75edb8" opacity=".18"/><rect x="48" y="13" width="150" height="106" rx="13" fill="none" stroke="currentColor" stroke-width="2" opacity=".4"/><rect x="64" y="31" width="47" height="40" rx="7" fill="#8da7ff"/><path d="M64 84h110m-110 14h87m-87 13h62" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".3"/><path d="M76 60 87 48l10 8 11-15" stroke="#18263b" stroke-width="3" fill="none"/><circle cx="186" cy="38" r="17" fill="#f6c66d"/><path d="M186 28v11l7 4" stroke="#392d16" stroke-width="3" stroke-linecap="round"/></svg></span><span class="capability-index">08 / STAY CURIOUS</span><b>Tech news & learning</b><p>Stay close to the ideas, tools and developments shaping the next wave of technology.</p><small>Stay informed <i>↗</i></small></a>
+    <section class="section wrap home-capabilities hv-capabilities" data-view="home" aria-labelledby="capabilitiesTitle">
+      <div class="hv-section-intro">
+        <div>
+          <div class="eyebrow">ONE WORKSPACE. EVERY BUILDING BLOCK.</div>
+          <h2 id="capabilitiesTitle">Everything behind a great build, <span class="gradient-text">in one place.</span></h2>
+          <p class="muted">HackTheta brings the work around building together: finding the right opportunity, meeting people, making progress and sharing what you learn.</p>
+        </div>
+        <span class="hv-section-index">THE BUILDER WORKSPACE <b>01—08</b></span>
+      </div>
+      <div class="hv-feature-grid">
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">01</span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="17" cy="17" r="9"/><path d="m24 24 8 8M12 17h10M17 12v10"/></svg><span class="hv-feature-kicker">DISCOVER</span></div>
+          <h3>Opportunity discovery</h3>
+          <p>Search a unified directory of hackathons, internships, scholarships, fellowships, courses and research programmes. Compare eligibility, deadlines, formats and skills before you apply.</p>
+          <a href="/opportunities" class="hv-feature-link">Explore opportunities <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">02</span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="12" r="5"/><circle cx="9" cy="29" r="4"/><circle cx="31" cy="29" r="4"/><path d="M17 16 11 25m12-9 6 9M9 34h22"/></svg><span class="hv-feature-kicker">CONNECT</span></div>
+          <h3>AI team builder</h3>
+          <p>Find collaborators through skills, roles, interests and availability. Review suggested teammates and bring complementary strengths together around a shared project.</p>
+          <a href="/people" class="hv-feature-link">Meet builders <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">03</span><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 9h22a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H17l-7 5v-5H6a5 5 0 0 1-5-5V14a5 5 0 0 1 5-5Z"/><path d="M12 17h15M12 22h10"/></svg><span class="hv-feature-kicker">COLLABORATE</span></div>
+          <h3>Community & messaging</h3>
+          <p>Keep direct conversations, project groups, shared files and ideas together. Use replies, reactions, attachments and voice notes to stay close to the work.</p>
+          <a href="/messages" class="hv-feature-link">Open messages <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">04</span><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="6" width="28" height="28" rx="5"/><path d="m11 26 7-8 5 5 6-8M11 29h18"/></svg><span class="hv-feature-kicker">SHOWCASE</span></div>
+          <h3>Build showcase</h3>
+          <p>Publish project updates, demos, repositories and progress. Give your work a clear home and help other builders understand what you are making.</p>
+          <a href="/feed" class="hv-feature-link">Explore builds <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">05</span><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 7h24v27H8zM13 14h14M13 20h10M13 26h7"/><path d="m24 28 3 3 6-7"/></svg><span class="hv-feature-kicker">GROW</span></div>
+          <h3>Career Match</h3>
+          <p>Compare your resume with a target role, identify the most important skill gaps and turn the results into a practical, time-bound growth roadmap.</p>
+          <a href="/career" class="hv-feature-link">Build your roadmap <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">06</span><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="14"/><path d="m17 13 11 7-11 7z"/><path d="M5 7v6m-3-3h6M33 29v6m-3-3h6"/></svg><span class="hv-feature-kicker">PRACTISE</span></div>
+          <h3>AI Pitch Arena</h3>
+          <p>Rehearse your product story, respond to sharper questions and receive structured feedback before a presentation, judging round or demo day.</p>
+          <a href="/pitch-arena" class="hv-feature-link">Practise your pitch <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">07</span><svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 4 4.5 10.5L36 16l-8.5 8 2.5 12L20 30l-10 6 2.5-12L4 16l11.5-1.5z"/><path d="M31 5v6m-3-3h6"/></svg><span class="hv-feature-kicker">IMAGINE</span></div>
+          <h3>AI Wish</h3>
+          <p>Describe a goal in plain language. Review the proposed steps and approve supported actions before they are carried out in your workspace.</p>
+          <a href="/aiwish" class="hv-feature-link">Explore AI Wish <span aria-hidden="true">↗</span></a>
+        </article>
+        <article class="hv-feature-item">
+          <div class="hv-feature-top"><span class="hv-feature-number">08</span><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="7" width="28" height="26" rx="4"/><path d="M12 14h16M12 20h16M12 26h10"/><circle cx="30" cy="28" r="4"/></svg><span class="hv-feature-kicker">STAY CURIOUS</span></div>
+          <h3>Tech news & learning</h3>
+          <p>Follow ideas, tools and technical developments shaping the next wave of technology, and keep discovering what to learn next.</p>
+          <a href="/news" class="hv-feature-link">Read technology news <span aria-hidden="true">↗</span></a>
+        </article>
       </div>
     </section>
 
-    <section class="section wrap" id="discover" data-view="home">
-      <div id="homeEventsContent" hidden>
-        <div class="section-heading"><div><div class="eyebrow">OPPORTUNITY RADAR</div><h2>Fresh opportunities, <span class="gradient-text">picked for builders.</span></h2><p class="muted">A preview of newly discovered hackathons, coding events, bootcamps and courses. Browse publicly; sign in only to save your shortlist.</p></div><div class="heading-actions"><button class="btn btn-outline" id="refreshEventsBtn">↻ Refresh</button><a class="btn btn-primary" href="/opportunities">Explore all opportunities ↗</a></div></div>
-        <div class="home-opportunity-meta"><span id="homeOpportunityCount">Loading opportunities…</span><span>Updated automatically from connected sources</span></div>
-        <div class="event-grid" id="eventGrid"><div class="loading-card">Connect Supabase to load your opportunity feed.</div></div>
-        <div class="explore-center"><a class="btn btn-outline" href="/opportunities">Explore all opportunities <span>→</span></a></div>
+    <section class="section wrap hv-opportunity-story" id="discover" data-view="home" aria-labelledby="opportunityStoryTitle">
+      <div class="hv-opportunity-heading">
+        <div class="eyebrow">OPPORTUNITY RADAR</div>
+        <h2 id="opportunityStoryTitle">Your next opportunity should be <span class="gradient-text">easier to find.</span></h2>
+        <p class="muted">One searchable place to explore the programmes, competitions and learning paths that move your work forward. No duplicate preview cards — just a clear explanation of the directory and a direct path into it.</p>
       </div>
-      <div class="events-access-gate" id="homeEventsSignInGate" hidden aria-hidden="true"></div>
+      <div class="hv-opportunity-layout">
+        <div class="hv-opportunity-visual" aria-label="Illustration of opportunity categories converging into one searchable directory">
+          <svg viewBox="0 0 540 360" role="img" aria-labelledby="opportunityIllustrationTitle opportunityIllustrationDesc">
+            <title id="opportunityIllustrationTitle">One opportunity index</title><desc id="opportunityIllustrationDesc">Opportunity categories connect to a single searchable directory.</desc>
+            <circle cx="270" cy="178" r="123" class="hv-orbit hv-orbit-one"/><circle cx="270" cy="178" r="88" class="hv-orbit hv-orbit-two"/>
+            <path d="M270 55v54M270 247v58M147 178h58M335 178h58M183 91l41 41M316 224l41 41M357 91l-41 41M224 224l-41 41" class="hv-orbit-link"/>
+            <rect x="193" y="126" width="154" height="104" rx="16" class="hv-index-panel"/><circle cx="216" cy="151" r="7" class="hv-index-dot"/><path d="M233 151h89M211 175h111M211 191h72" class="hv-index-line"/><rect x="211" y="204" width="68" height="13" rx="6.5" class="hv-index-chip"/>
+            <g class="hv-orbit-label"><rect x="214" y="12" width="112" height="32" rx="16"/><text x="270" y="32">HACKATHONS</text></g>
+            <g class="hv-orbit-label"><rect x="399" y="162" width="126" height="32" rx="16"/><text x="462" y="182">INTERNSHIPS</text></g>
+            <g class="hv-orbit-label"><rect x="211" y="316" width="118" height="32" rx="16"/><text x="270" y="336">COURSES</text></g>
+            <g class="hv-orbit-label"><rect x="15" y="162" width="118" height="32" rx="16"/><text x="74" y="182">SCHOLARSHIPS</text></g>
+            <circle cx="270" cy="55" r="4" class="hv-orbit-point"/><circle cx="393" cy="178" r="4" class="hv-orbit-point"/><circle cx="270" cy="301" r="4" class="hv-orbit-point"/><circle cx="147" cy="178" r="4" class="hv-orbit-point"/>
+          </svg>
+          <div class="hv-visual-caption"><span class="hv-live-dot"></span> A unified index, organised around your next move</div>
+        </div>
+        <div class="hv-opportunity-details">
+          <div class="hv-detail-block"><span>01</span><div><h3>What you can discover</h3><p>Hackathons, coding competitions, internships, scholarships, fellowships, grants, research opportunities, bootcamps, courses and certifications.</p></div></div>
+          <div class="hv-detail-block"><span>02</span><div><h3>What makes it useful</h3><p>Search across titles, organisers and skills. Narrow results by opportunity type, source, country, eligibility, region, format, level, cost and deadline. Open the official destination to confirm details and apply.</p></div></div>
+          <div class="hv-detail-block"><span>03</span><div><h3>How to use it</h3><p>Start with a broad search, combine filters to match your situation, then save the opportunities worth revisiting. Browsing is public; an account is needed to keep a personal shortlist.</p></div></div>
+          <div class="hv-opportunity-actions"><a class="btn btn-primary" href="/opportunities">Go to Explore <span aria-hidden="true">↗</span></a><span>Search · Filter · Compare · Save</span></div>
+        </div>
+      </div>
+      <div class="hv-opportunity-categories" aria-label="Opportunity categories"><span>Hackathons</span><span>Internships</span><span>Scholarships</span><span>Fellowships</span><span>Research</span><span>Bootcamps</span><span>Courses</span><span>Certifications</span></div>
+      <div id="homeEventsContent" hidden></div><div id="homeEventsSignInGate" hidden aria-hidden="true"></div>
     </section>
 
     <section class="section wrap opportunity-page" id="opportunitiesPage" data-view="opportunities" hidden>
+      <div class="explore-loading-screen" id="exploreLoadingScreen" role="status" aria-live="polite">
+        <div class="explore-loader-mark" aria-hidden="true"><span class="loader-ring loader-ring-a"></span><span class="loader-ring loader-ring-b"></span><span class="loader-core"><svg viewBox="0 0 48 48"><path d="M7 25h10l5-12 8 23 5-11h6"/></svg></span></div>
+        <div class="eyebrow">HACKTHETA · OPPORTUNITY RADAR</div>
+        <h1 id="exploreLoadingStatus">Preparing your opportunity index</h1>
+        <p id="exploreLoadingDetail">Collecting public listings and organising the directory before it opens.</p>
+        <div class="explore-loader-track" aria-hidden="true"><i></i></div>
+        <div class="explore-loader-foot"><span><i></i> Search and filters unlock when the full index is ready</span><span class="explore-loader-live">LIVE DIRECTORY</span></div>
+        <button class="btn btn-primary" type="button" id="retryExploreLoad" hidden>Try loading again ↻</button>
+      </div>
       <div id="opportunitiesContent" hidden>
         <div class="page-intro"><div class="eyebrow">THE OPPORTUNITY DIRECTORY</div><h1>Find your next <span class="gradient-text">big move.</span></h1><p class="muted">Explore hackathons, internships, scholarships, fellowships, bootcamps, courses, competitions, grants and research opportunities. Filter by type, country, format, skills, eligibility and deadline.</p></div>
         <div class="opportunity-index-banner" id="opportunityIndexBanner" aria-live="polite">
@@ -255,7 +341,11 @@
 
     <section class="section wrap" id="messages" data-view="messages" hidden>
       <div class="section-heading"><div><div class="eyebrow">COLLABORATION SPACE</div><h2>Keep your team <span class="gradient-text">in sync.</span></h2><p class="muted">Start one-to-one chats or create a group room for your project team.</p></div><button class="btn btn-primary" id="newGroupBtn">＋ New group</button></div>
-      <div class="chat-workspace whatsapp-shell">
+      <div class="message-view-tabs" role="tablist" aria-label="Messages workspace views">
+        <button class="active" id="messagesViewTab" type="button" role="tab" aria-selected="true" data-message-view="chats">Messages</button>
+        <button id="leaderboardViewTab" type="button" role="tab" aria-selected="false" data-message-view="leaderboard">Leaderboard <span>NEW</span></button>
+      </div>
+      <div class="chat-workspace whatsapp-shell" id="chatWorkspacePanel">
         <aside class="chat-sidebar"><div class="chat-sidebar-head"><div><b>Chats</b><small>Private conversations</small></div><span id="conversationCount" class="conversation-count">0</span><div class="chat-sidebar-tools"><button class="chat-tool" id="newDirectChatBtn" type="button" title="Browse all builders" aria-label="Browse all builders">＋</button><button class="chat-tool" id="chatMenuBtn" type="button" title="Chat options">•••</button></div></div>
           <div class="chat-filter-tabs" role="tablist"><button class="active" data-chat-filter="all" type="button">All</button><button data-chat-filter="unread" type="button">Unread</button><button data-chat-filter="groups" type="button">Groups</button><button data-chat-filter="archived" type="button">Archived</button></div>
           <label class="chat-search-wrap"><span>⌕</span><input class="chat-search" id="conversationSearch" type="search" placeholder="Search chats..."></label><div id="conversationList" class="conversation-list"><div class="empty-note">Sign in to see your conversations.</div></div>
@@ -271,9 +361,17 @@
           </div>
         </section>
       </div>
+      <section class="leaderboard-panel" id="leaderboardPanel" hidden aria-labelledby="leaderboardTitle">
+        <div class="leaderboard-heading"><div><div class="eyebrow">BUILDER LEADERBOARD</div><h3 id="leaderboardTitle">Progress that moves the community forward.</h3><p>Category rankings based on builds, community contributions and hackathon achievements.</p></div><span class="leaderboard-period">ALL-TIME POINTS</span></div>
+        <div class="leaderboard-categories" id="leaderboardCategories" role="group" aria-label="Leaderboard category">
+          <button class="active" type="button" data-leaderboard-category="all">Overall</button><button type="button" data-leaderboard-category="builds">Builds</button><button type="button" data-leaderboard-category="community">Community</button><button type="button" data-leaderboard-category="hackathons">Hackathons</button>
+        </div>
+        <div class="leaderboard-list" id="leaderboardList" aria-live="polite"><div class="leaderboard-loading"><span class="loader-ring loader-ring-a"></span><b>Preparing the rankings…</b></div></div>
+        <p class="leaderboard-footnote">Points are calculated from platform activity. Only public builder profiles appear in this leaderboard.</p>
+      </section>
     </section>
 
-    <section class="section wrap" id="profile" data-view="profile" hidden>
+    <section class="section wrap settings-page" data-view="profile" hidden>
       <div class="section-heading profile-section-heading"><div><div class="eyebrow">YOUR BUILDER IDENTITY</div><h2>Make your work <span class="gradient-text">speak.</span></h2><p class="muted">Create a useful public profile, share your skills, and showcase projects.</p></div><div class="profile-heading-actions"><button class="btn btn-preview" id="viewPublicProfileBtn" type="button" hidden>◉ View as public</button><button class="btn btn-outline" id="editProfileBtn">Edit profile</button></div></div>
       <div class="profile-panel" id="myProfilePanel"><div class="profile-empty"><div class="placeholder-icon">◎</div><h3>Your profile starts here.</h3><p>Sign in and complete your builder profile to be discoverable by teammates.</p><button class="btn btn-primary" id="profileStartBtn">Create my profile</button></div></div>
       <div class="projects-heading"><div><h3>Project showcase</h3><p class="muted">Share projects you have built or are working on.</p></div><button class="btn btn-outline" id="addProjectBtn">＋ Add project</button></div>
@@ -306,7 +404,7 @@
       <div class="settings-grid"><nav class="settings-nav"><button class="active" data-settings-tab="appearance">✦ Appearance</button><button data-settings-tab="notifications">♧ Notifications</button><button data-settings-tab="privacy">◈ Privacy</button><button data-settings-tab="accessibility">◎ Accessibility</button><button data-settings-tab="account">◉ Account</button></nav><div class="settings-content">
         <section class="settings-panel active" data-settings-panel="appearance"><div class="utility-heading"><h3>Appearance & personality</h3><span>LIVE PREVIEW</span></div><div class="setting-row"><div><b>Interface theme</b><small>Switch between dark and light surfaces.</small></div><select id="settingTheme"><option value="dark">Dark studio</option><option value="light">Light studio</option></select></div><div class="setting-row"><div><b>Motion intensity</b><small>Reduce background effects and interface movement.</small></div><select id="settingMotion"><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select></div><div class="setting-row"><div><b>Website font</b><small>Choose a comfortable, professional typeface.</small></div><select id="settingFontFamily"><option value="dm">DM Sans + Space Grotesk</option><option value="inter">Inter</option><option value="manrope">Manrope</option><option value="system">System default</option></select></div><div class="setting-row"><div><b>Colour energy</b><small>HackTheta signature palette: bold red, electric pink and fresh green.</small></div><div class="palette-swatches"><i></i><i></i><i></i></div></div></section>
         <section class="settings-panel" data-settings-panel="notifications"><div class="utility-heading"><h3>Notification preferences</h3><span>YOUR CHOICE</span></div><label class="setting-row"><span><b>In-app notifications</b><small>Show chat activity and saved-opportunity deadline reminders inside HackTheta.</small></span><input type="checkbox" id="prefInApp" checked></label><label class="setting-row"><span><b>Desktop notifications</b><small>Show browser notifications while this site is open. Permission is requested when enabled.</small></span><input type="checkbox" id="prefDesktop"></label><label class="setting-row"><span><b>Opportunity reminders</b><small>Highlight saved listings with upcoming deadlines when you open the app.</small></span><input type="checkbox" id="prefOpportunity" checked></label><label class="setting-row"><span><b>Message sounds</b><small>Play a small alert for incoming messages while the app is open.</small></span><input type="checkbox" id="prefSound"></label></section>
-        <section class="settings-panel" data-settings-panel="privacy"><div class="utility-heading"><h3>Privacy & visibility</h3><span>ACCOUNT CONTROLS</span></div><div class="setting-row"><div><b>Profile visibility</b><small>Public profiles appear automatically in Builders. Private profiles stay hidden from the directory.</small></div><select id="settingProfileVisibility"><option value="public">Public / discoverable</option><option value="private">Private / hidden from Builders</option></select></div><div class="setting-row"><div><b>Online presence</b><small>Presence is not publicly exposed by this version.</small></div><span class="setting-status">Private by default</span></div><div class="setting-row"><div><b>Data & privacy</b><small>Review your profile details and links.</small></div><button type="button" class="btn btn-outline" id="privacyEditProfile">Review profile</button></div></section>
+        <section class="settings-panel" data-settings-panel="privacy"><div class="utility-heading"><h3>Privacy & visibility</h3><span>ACCOUNT CONTROLS</span></div><div class="setting-row"><div><b>Profile visibility</b><small>Public profiles appear automatically in Builders. Private profiles stay hidden from the directory.</small></div><select id="settingProfileVisibility"><option value="public">Public / discoverable</option><option value="private">Private / hidden from Builders</option></select></div><label class="setting-row"><span><b>Show follower and following counts</b><small>Allow visitors to see your network counts and open your follower/following lists. This setting is enforced on the profile API.</small></span><input type="checkbox" id="settingShowNetworkCounts" checked></label><div class="setting-row"><div><b>Online presence</b><small>Presence is not publicly exposed by this version.</small></div><span class="setting-status">Private by default</span></div><div class="setting-row"><div><b>Data & privacy</b><small>Review your profile details and links.</small></div><button type="button" class="btn btn-outline" id="privacyEditProfile">Review profile</button></div></section>
         <section class="settings-panel" data-settings-panel="accessibility"><div class="utility-heading"><h3>Comfort & accessibility</h3><span>READABILITY</span></div><div class="setting-row"><div><b>Text size</b><small>Adjust the reading size across the app.</small></div><select id="settingTextSize"><option value="normal">Default</option><option value="large">Large</option><option value="larger">Extra large</option></select></div><label class="setting-row"><span><b>Reduce animation</b><small>Respect your motion preference across backgrounds and micro-interactions.</small></span><input type="checkbox" id="prefReduceMotion"></label></section>
         <section class="settings-panel" data-settings-panel="account"><div class="utility-heading"><h3>Account & sessions</h3><span>SECURE ACCESS</span></div><div class="account-settings-card"><b id="settingsAccountName">Guest session</b><small id="settingsAccountEmail">Sign in to manage your account.</small></div><div class="setting-actions"><button type="button" class="btn btn-outline" id="settingsEditProfile">Edit profile</button><button type="button" class="btn btn-danger" id="settingsSignOut">Sign out</button></div></section>
         <div class="settings-save-row"><span id="settingsSaveStatus">Changes are saved in this browser.</span><button class="btn btn-primary" type="button" id="saveSettingsBtn">Save preferences</button></div>

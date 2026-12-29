@@ -146,7 +146,7 @@ async function handler(req, res) {
     client = clients(); user = await authenticate(client, req);
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const action = String(body.action || "");
-    const readActions = new Set(["feed","profile","profile-stats","profile-tab","post-detail","comments","voters","my-reports","preferences","blocked-users"]);
+    const readActions = new Set(["feed","profile","profile-stats","profile-tab","post-detail","comments","voters","my-reports","preferences","blocked-users","leaderboard","profile-network-privacy-get"]);
     // Hot interaction paths run the rate-limit check alongside their reads; every write awaits it first.
     const deferredLimit = new Set(["vote","comment","repost","unrepost"]);
     let limitCheck = Promise.resolve();
@@ -170,6 +170,26 @@ async function handler(req, res) {
       if (error?.code === "23505") return fail(res, 409, "That username is already taken. Choose another one.");
       if (error) throw error;
       return res.status(200).json({ profile: data });
+    }
+
+    if (action === "profile-network-privacy-get") {
+      const { data, error } = await client.from("profiles").select("show_network_counts").eq("id", user.id).maybeSingle();
+      if (error) throw error;
+      return res.status(200).json({ show_network_counts: data?.show_network_counts !== false });
+    }
+
+    if (action === "profile-network-privacy") {
+      if (typeof body.showNetworkCounts !== "boolean") return fail(res, 400, "Choose whether your follower and following counts are visible.");
+      const { data, error } = await client.from("profiles").update({ show_network_counts: body.showNetworkCounts, updated_at: new Date().toISOString() }).eq("id", user.id).select("show_network_counts").single();
+      if (error) throw error;
+      return res.status(200).json({ show_network_counts: data.show_network_counts });
+    }
+
+    if (action === "leaderboard") {
+      const category = ["all","builds","community","hackathons"].includes(body.category) ? body.category : "all";
+      const { data, error } = await client.rpc("get_hacktheta_leaderboard", { p_category: category, p_limit: 50, p_offset: 0 });
+      if (error) throw error;
+      return res.status(200).json({ rows: data || [], category });
     }
 
     if (action === "feed") {
@@ -207,7 +227,7 @@ async function handler(req, res) {
       if(!allowed){
         const {data:request,error:requestError}=await client.from("follows").select("status").eq("follower_id",user.id).eq("following_id",profile.id).maybeSingle();
         if(requestError)throw requestError;
-        const restrictedProfile={id:profile.id,username:profile.username,display_name:profile.display_name,avatar_url:profile.avatar_url,cover_url:profile.cover_url,is_verified:profile.is_verified,profile_visibility:profile.profile_visibility,follower_count:profile.follower_count,following_count:profile.following_count,post_count:profile.post_count,upvote_count:profile.upvote_count,created_at:profile.created_at};
+        const restrictedProfile={id:profile.id,username:profile.username,display_name:profile.display_name,avatar_url:profile.avatar_url,cover_url:profile.cover_url,is_verified:profile.is_verified,profile_visibility:profile.profile_visibility,show_network_counts:profile.show_network_counts!==false,follower_count:profile.follower_count,following_count:profile.following_count,post_count:profile.post_count,upvote_count:profile.upvote_count,created_at:profile.created_at};
         const hackathonCount = await publicHackathonCount(client, profile.id);
         return res.status(200).json({profile:restrictedProfile,profileRestricted:true,followStatus:request?.status||null,hackathonCount});
       }
@@ -334,7 +354,7 @@ async function handler(req, res) {
       if (!allowed) {
         const { data: request, error: requestError } = await client.from("follows").select("status").eq("follower_id",user.id).eq("following_id",profile.id).maybeSingle();
         if(requestError)throw requestError;
-        const restrictedProfile = { id: profile.id, username: profile.username, display_name: profile.display_name, avatar_url: profile.avatar_url, cover_url: profile.cover_url, is_verified: profile.is_verified, profile_visibility: visibility, follower_count: profile.follower_count, following_count: profile.following_count, post_count: profile.post_count, upvote_count: profile.upvote_count, created_at: profile.created_at };
+        const restrictedProfile = { id: profile.id, username: profile.username, display_name: profile.display_name, avatar_url: profile.avatar_url, cover_url: profile.cover_url, is_verified: profile.is_verified, profile_visibility: visibility, show_network_counts: profile.show_network_counts !== false, follower_count: profile.follower_count, following_count: profile.following_count, post_count: profile.post_count, upvote_count: profile.upvote_count, created_at: profile.created_at };
         const hackathonCount = await publicHackathonCount(client, profile.id);
         return res.status(200).json({ profile: restrictedProfile, profileRestricted: true, posts: [], nextCursor: null, followStatus: request?.status || null, followsYou: false, hackathons: [], hackathonCount, followRequests: [] });
       }
@@ -360,6 +380,7 @@ async function handler(req, res) {
       const visibility = target.profile_visibility || (target.is_private ? "private" : "public");
       if (publicPreview ? visibility !== "public" : !(await canViewProfile(client,user.id,target))) return fail(res,403,"This profile is private.");
       const tab = ["posts","replies","media","likes","followers","following"].includes(body.tab) ? body.tab : "posts";
+      if (["followers","following"].includes(tab) && target.show_network_counts === false && (target.id !== user.id || publicPreview)) return fail(res,403,"This builder has hidden their follower and following lists.");
       let payload = [];
       if (tab === "followers" || tab === "following") {
         const field = tab === "followers" ? "following_id" : "follower_id"; const other = tab === "followers" ? "follower_id" : "following_id";

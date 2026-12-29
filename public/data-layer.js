@@ -427,26 +427,64 @@ export async function runTransaction(_db, callback) {
 export function onSnapshot(target, callback, errorCallback) {
   let stopped = false;
   let previous = "";
+  let refreshing = false;
+  let realtimeReady = false;
+  let debounceTimer = null;
+  const path = target?.__kind === "query" ? target.collectionRef?.path : target?.path;
+  const collectionPath = String(path || "");
   const tick = async () => {
-    if (stopped) return;
+    if (stopped || refreshing) return;
+    refreshing = true;
     try {
       const snapshot = await getDocs(target);
       const signature = JSON.stringify(snapshot.docs.map(d => [d.id, d.data()]));
       if (signature !== previous) { previous = signature; callback(snapshot); }
     } catch (error) { errorCallback?.(error); }
+    finally { refreshing = false; }
   };
-  // Poll much less aggressively for normal collections, pause background polling,
-  // and keep only the live typing indicator on a short interval. The former
-  // universal 3-second timer multiplied network traffic across every open view.
-  tick();
-  const path = target?.__kind === "query" ? target.collectionRef?.path : target?.path;
-  const intervalMs = String(path || "").endsWith("/typing") ? 3500
-    : String(path || "").endsWith("/messages") ? 9000
-    : String(path || "") === "conversations" ? 15000 : 20000;
-  const timer = setInterval(() => { if (!document.hidden) tick(); }, intervalMs);
-  const onVisible = () => { if (!document.hidden) tick(); };
+  const scheduleRefresh = () => {
+    if (stopped) return;
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => { void tick(); }, 90);
+  };
+  void tick();
+
+  // Prefer Postgres Changes for immediate message, conversation and typing updates.
+  // The numbered migration adds the legacy documents table to the Supabase Realtime publication.
+  let channel = null;
+  if (collectionPath && typeof supabaseClient.channel === "function") {
+    try {
+      channel = supabaseClient.channel(`hv-documents-${uuid()}`)
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "documents",
+          filter: `collection_path=eq.${collectionPath}`
+        }, scheduleRefresh)
+        .subscribe(status => {
+          realtimeReady = status === "SUBSCRIBED";
+          if (realtimeReady) void tick(); // reconcile once the live channel is actually active
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") realtimeReady = false;
+        });
+    } catch (error) {
+      realtimeReady = false;
+      console.warn("Supabase Realtime subscription unavailable; using polling fallback.", error?.message || error);
+    }
+  }
+
+  // Keep a low-frequency safety net for projects where Realtime is not enabled or
+  // the browser has temporarily lost its channel. Typing falls back more quickly.
+  const fallbackMs = collectionPath.endsWith("/typing") ? 4000
+    : collectionPath.endsWith("/messages") ? 15000
+    : collectionPath === "conversations" ? 30000 : 45000;
+  const timer = setInterval(() => { if (!document.hidden && !realtimeReady) void tick(); }, fallbackMs);
+  const onVisible = () => { if (!document.hidden) void tick(); };
   document.addEventListener("visibilitychange", onVisible);
-  return () => { stopped = true; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    clearTimeout(debounceTimer);
+    document.removeEventListener("visibilitychange", onVisible);
+    if (channel) supabaseClient.removeChannel(channel).catch(() => {});
+  };
 }
 
 export class Timestamp {
