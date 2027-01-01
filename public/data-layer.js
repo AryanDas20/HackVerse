@@ -130,7 +130,7 @@ function applyArrayContainsFilter(request, field, value) {
 
 function isPublicHackathonCollection(collectionRef) {
   // The public catalogue is the only collection intentionally readable before sign-in.
-  // Supabase RLS still limits anonymous SELECTs to public hackathon documents.
+  // Supabase RLS limits both anonymous and signed-in SELECTs to public hackathon documents.
   return collectionRef?.path === "hackathons";
 }
 
@@ -289,7 +289,7 @@ export async function getAllDocs(target, {
 
   const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 1000)));
   const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 5)));
-  const safeRetries = Math.max(0, Math.min(2, Math.trunc(Number(retries) || 0)));
+  const safeRetries = Math.max(0, Math.min(3, Math.trunc(Number(retries) || 0)));
   const startedAt = Date.now();
   // Public opportunity rows need only their JSON payload and stable ordering fields.
   // Omitting ownership/participants/update metadata materially reduces transfer size.
@@ -351,7 +351,7 @@ export async function getAllDocs(target, {
         const code = String(error?.code || "");
         const clearlyPermanent = [400, 401, 403, 404, 409].includes(status) || ["42501", "PGRST301", "PGRST302"].includes(code);
         if (attempt >= safeRetries || clearlyPermanent) throw error;
-        await new Promise(resolve => setTimeout(resolve, 240 * (attempt + 1)));
+        await new Promise(resolve => setTimeout(resolve, Math.min(900, 250 * (2 ** attempt))));
       }
     }
   };

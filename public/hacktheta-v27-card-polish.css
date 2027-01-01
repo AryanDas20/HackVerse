@@ -1,0 +1,59 @@
+/* v27: preserve the established forest-green / cream site palette. Polish cards only. */
+:root {
+  --ht-card-border: rgba(62,95,77,.22);
+  --ht-card-shadow: 0 10px 28px rgba(28,48,35,.075);
+  --ht-card-shadow-hover: 0 16px 36px rgba(28,48,35,.12);
+  --ht-card-tint: rgba(111,143,123,.075);
+}
+body:not(.light) {
+  --ht-card-border: rgba(175,200,180,.23);
+  --ht-card-shadow: 0 12px 30px rgba(0,0,0,.16);
+  --ht-card-shadow-hover: 0 18px 38px rgba(0,0,0,.23);
+  --ht-card-tint: rgba(175,200,180,.085);
+}
+/* Card surfaces only; page background, navigation and global brand colours stay unchanged. */
+.event-card, .feature-card, .person-card, .project-card, .leaderboard-panel,
+.platform-card, .learning-provider-card, .builder-side-card {
+  border: 1px solid var(--ht-card-border) !important;
+  border-radius: 17px !important;
+  box-shadow: var(--ht-card-shadow) !important;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.event-card, .feature-card, .person-card, .project-card, .leaderboard-panel,
+.platform-card, .learning-provider-card, .builder-side-card {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+.event-card:hover, .feature-card:hover, .person-card:hover, .project-card:hover,
+.platform-card:hover, .learning-provider-card:hover {
+  border-color: color-mix(in srgb, var(--sage) 58%, var(--ht-card-border)) !important;
+  box-shadow: var(--ht-card-shadow-hover) !important;
+  transform: translateY(-2px);
+}
+.event-card h3, .feature-card h3, .person-card h3, .project-card h3,
+.leaderboard-person b, .builder-side-card h3 { color: var(--text) !important; }
+.event-card p, .event-desc, .feature-card p, .person-bio, .project-card p,
+.leaderboard-person small, .builder-side-card p { color: var(--muted) !important; }
+.event-card .event-meta span, .skill-tags span, .profile-facts span,
+.opportunity-filter-shell .filter-pill, .opportunity-filters .filter-chip {
+  background: var(--ht-card-tint) !important;
+  border: 1px solid var(--ht-card-border) !important;
+  color: var(--text) !important;
+}
+.event-card .event-source, .event-card .event-meta, .event-card .event-meta strong,
+.opportunity-filter-shell .filter-pill.active, .opportunity-filters .filter-chip.active {
+  color: var(--forest) !important;
+}
+body:not(.light) .event-card .event-source, body:not(.light) .event-card .event-meta,
+body:not(.light) .opportunity-filter-shell .filter-pill.active,
+body:not(.light) .opportunity-filters .filter-chip.active { color: var(--sage-light) !important; }
+.leaderboard-row { border: 1px solid transparent; border-radius: 13px; }
+.leaderboard-row:hover, .leaderboard-row.is-top-three {
+  background: var(--ht-card-tint) !important;
+  border-color: var(--ht-card-border) !important;
+}
+.leaderboard-rank { color: var(--forest) !important; }
+body:not(.light) .leaderboard-rank { color: var(--sage-light) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .event-card, .feature-card, .person-card, .project-card, .platform-card, .learning-provider-card { transition: none !important; }
+}

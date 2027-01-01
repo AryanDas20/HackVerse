@@ -1825,7 +1825,7 @@ async function loadEvents({ forceRefresh = false } = {}) {
       pageSize: 1000,
       concurrency: 5,
       timeoutMs: 48000,
-      retries: 1,
+      retries: 2,
       onProgress: (loaded, total, meta) => {
         if (cached) return;
         updateExploreLoaderProgress(loaded, total, meta || {});
@@ -1859,8 +1859,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
       const timedOut = /took too long|timed out/i.test(String(error?.message || ""));
-      setExploreLoading("error", timedOut ? "The directory is taking longer than expected" : "We couldn't load the complete opportunity directory", timedOut ? "The catalogue request was stopped after 48 seconds so Explore would not stay stuck indefinitely. Check your connection and Supabase availability, then retry the full index." : "No partial listings have been shown. Check your connection and the public catalogue permissions, then retry the full load.");
-      if (hint) hint.textContent = "The public opportunity directory could not be loaded. Retry after checking the connection and public-read policy.";
+      setExploreLoading("error", timedOut ? "The directory is taking longer than expected" : "We couldn't load the complete opportunity directory", timedOut ? "The catalogue request was stopped after 48 seconds so Explore would not stay stuck indefinitely. Check your connection and Supabase availability, then retry the full index." : "No partial listings have been shown. Check the public catalogue read policy for both anon and authenticated roles, then retry the full load.");
+      if (hint) hint.textContent = "The public opportunity directory could not be loaded. Confirm that the public catalogue read policy includes anon and authenticated roles, then retry.";
     }
   } finally {
     eventsLoadInProgress = false;
