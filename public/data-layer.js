@@ -291,7 +291,11 @@ export async function getAllDocs(target, {
   const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 5)));
   const safeRetries = Math.max(0, Math.min(2, Math.trunc(Number(retries) || 0)));
   const startedAt = Date.now();
-  const columns = "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
+  // Public opportunity rows need only their JSON payload and stable ordering fields.
+  // Omitting ownership/participants/update metadata materially reduces transfer size.
+  const columns = isPublicHackathonCollection(collectionRef)
+    ? "path,collection_path,doc_id,data,created_at"
+    : "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
   const safeField = field => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(field)) ? String(field) : null;
   const controller = new AbortController();
   let timedOut = false;

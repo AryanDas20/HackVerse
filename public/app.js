@@ -5239,9 +5239,12 @@ async function loadLeaderboard(category = activeLeaderboardCategory) {
     list.innerHTML = rows.map(row => `<button type="button" class="leaderboard-row ${Number(row.leaderboard_rank) <= 3 ? "is-top-three" : ""}" data-leaderboard-profile="${esc(row.username)}"><span class="leaderboard-rank">${Number(row.leaderboard_rank) < 10 ? `0${Number(row.leaderboard_rank)}` : Number(row.leaderboard_rank)}</span><span class="leaderboard-avatar">${row.avatar_url ? `<img src="${esc(validUrl(row.avatar_url))}" alt="" loading="lazy">` : esc((row.display_name || "B").trim().slice(0,1).toUpperCase())}</span><span class="leaderboard-person"><b>${esc(row.display_name || row.username)}</b><small>@${esc(row.username)} · ${Number(row.builds||0)} builds · ${Number(row.hackathons||0)} hackathons</small></span><span class="leaderboard-score"><b>${Number(row.category_score||0).toLocaleString()}</b><small>POINTS</small></span></button>`).join("");
     list.querySelectorAll("[data-leaderboard-profile]").forEach(button => button.addEventListener("click", () => navigateToProfile(button.dataset.leaderboardProfile)));
   } catch (error) {
-    const message = /get_hacktheta_leaderboard|function.*does not exist|schema cache/i.test(error.message)
-      ? 'The leaderboard database function is not installed yet. Run supabase-leaderboard-v24.sql in the Supabase SQL Editor, then refresh this view.'
-      : error.message;
+    const rawMessage = String(error?.message || "");
+    const message = /get_hacktheta_leaderboard|function.*does not exist|schema cache|PGRST202/i.test(rawMessage)
+      ? 'Leaderboard setup is incomplete. Run supabase-leaderboard-v24.sql in the Supabase SQL Editor, then reload this page.'
+      : /Failed to fetch|NetworkError|fetch failed/i.test(rawMessage)
+        ? 'The community service could not be reached. Check the Vercel API deployment and SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY environment variables, then retry.'
+        : rawMessage || 'The leaderboard could not be loaded. Please retry.';
     list.innerHTML = `<div class="empty-note">${esc(message)}</div>`;
   }
 }

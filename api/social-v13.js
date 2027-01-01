@@ -627,6 +627,15 @@ async function handler(req, res) {
   } catch(error) {
     const status=Number(error.status)||500;
     if(status>=500)console.error("Social API error",error);
+    // Keep leaderboard setup/runtime failures actionable rather than returning the
+    // generic community-service message that hides a missing RPC or SQL issue.
+    if (String(req.body?.action || "") === "leaderboard") {
+      const code = String(error.code || "");
+      const detail = /get_hacktheta_leaderboard|PGRST202|schema cache|function.*does not exist/i.test(String(error.message || ""))
+        ? "Leaderboard database function is missing. Run supabase-leaderboard-v26.sql in the Supabase SQL Editor and reload."
+        : "Leaderboard query failed" + (code ? ` (${code})` : ". Check the Vercel function logs and Supabase database permissions.");
+      return fail(res, status >= 500 ? 503 : status, detail);
+    }
     return fail(res,status,status===500?"The community service had a problem. Please try again.":error.message||"Request could not be completed.");
   }
 }

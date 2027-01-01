@@ -522,3 +522,53 @@ body:not(.light) .hv-index-result small,body:not(.light) .hv-index-window-foot {
   .hv-feature-item,.explore-backdrop-image,.explore-loader-track i { transition:none!important; }
   .hv-feature-item:hover { transform:none; }
 }
+
+
+/* HackTheta v26 — accessible contrast system: ink, porcelain, teal and amber. */
+:root { --color-primary:#167C78; --color-accent:#31A6A0; --color-bg:#101820; --color-surface:#192630; --color-text:#F2F6F7; --color-muted:#AABBC2; --color-border:rgba(174,205,211,.2); }
+body:not(.light) { --bg:#101820; --surface:#192630; --surface2:#22343F; --text:#F2F6F7; --muted:#AABBC2; --line:rgba(174,205,211,.2); --purple:#77D4CE; --cyan:#31A6A0; --amber:#F2B86B; --acid:#77D4CE; --sun:#F2B86B; --pop:#77D4CE; --hv-red:#77D4CE; --hv-red-deep:#167C78; --hv-pink:#31A6A0; --hv-green:#77D4CE; --hv-lime:#F2B86B; --sage:#31A6A0; --sage-light:#77D4CE; --forest:#167C78; --cream:#F4F7F5; --oat:#F2B86B; --ht-mint:#77D4CE; --ht-blue:#7FA9D8; --ht-gold:#F2B86B; --ht-violet:#A99AE8; }
+body.light { --color-primary:#126E69; --color-accent:#168F88; --color-bg:#F4F7F8; --color-surface:#FFFFFF; --color-text:#182B36; --color-muted:#536B78; --color-border:rgba(31,72,88,.16); --bg:#F4F7F8; --surface:#FFFFFF; --surface2:#EAF1F3; --text:#182B36; --muted:#536B78; --line:rgba(31,72,88,.16); --purple:#6658A6; --cyan:#126E69; --amber:#A65C13; --acid:#126E69; --sun:#A65C13; --pop:#6658A6; --hv-red:#126E69; --hv-red-deep:#0C514E; --hv-pink:#6658A6; --hv-green:#126E69; --hv-lime:#A65C13; --sage:#168F88; --sage-light:#D7EFEC; --forest:#126E69; --cream:#F4F7F8; --oat:#F1D7B6; --ht-mint:#168F88; --ht-blue:#477DA8; --ht-gold:#A65C13; --ht-violet:#6658A6; }
+body, body.light { background-color:var(--color-bg)!important; color:var(--color-text)!important; }
+.topbar { background:color-mix(in srgb,var(--color-surface) 94%,transparent)!important; border-bottom-color:var(--color-border)!important; }
+.desktop-nav>a,.nav-more>button,.topbar .btn-quiet { color:var(--color-text)!important; }
+.desktop-nav>a.active,.desktop-nav>a:hover,.nav-more>button:hover { color:var(--color-accent)!important; }
+.btn-primary,.search-submit { background:var(--color-primary)!important; border-color:var(--color-primary)!important; color:#fff!important; }
+.btn-primary:hover,.search-submit:hover { background:#0D5D59!important; }
+.event-card,.person-card,.project-card,.feature-card,.profile-panel,.opportunity-filter-shell,.leaderboard-panel,.builder-side-card,.platform-card,.learning-provider-card { background:var(--color-surface)!important; color:var(--color-text)!important; border-color:var(--color-border)!important; box-shadow:0 12px 34px rgba(8,24,34,.07); }
+.event-card h3,.person-card h3,.project-card h3,.feature-card h3,.leaderboard-person b,.builder-side-card h3 { color:var(--color-text)!important; }
+.event-card p,.event-desc,.project-card p,.person-bio,.feature-card p,.builder-side-card p,.leaderboard-person small { color:var(--color-muted)!important; }
+.event-card .event-source,.event-card .event-meta,.skill-tags span,.profile-facts span { color:var(--color-primary)!important; }
+.event-card .event-meta span,.skill-tags span,.profile-facts span { background:color-mix(in srgb,var(--color-accent) 11%,var(--color-surface))!important; border-color:var(--color-border)!important; }
+.opportunity-filter-shell input,.opportunity-filter-shell select,.opportunity-filters input,.opportunity-filters select { background:var(--color-bg)!important; color:var(--color-text)!important; border-color:var(--color-border)!important; }
+.opportunity-filter-shell label,.opportunity-filter-foot,.opportunity-toolbar small { color:var(--color-muted)!important; }
+.leaderboard-categories button.active { background:var(--color-primary)!important; color:#fff!important; }
+.leaderboard-row { color:var(--color-text)!important; }
+.leaderboard-row:hover { background:color-mix(in srgb,var(--color-accent) 12%,var(--color-surface))!important; }
+.leaderboard-row.is-top-three .leaderboard-rank { color:var(--color-primary)!important; }
+.leaderboard-loading { color:var(--color-muted)!important; }
+/* Remove the dark cinematic veil that washed out the entire loader screenshot. */
+.explore-loading-screen { background:#F4F7F8!important; color:#182B36!important; }
+.explore-loading-screen::after { display:none!important; content:none!important; }
+.explore-loading-screen h1 { color:#182B36!important; }
+.explore-loading-screen p { color:#536B78!important; }
+.explore-loader-metric strong { color:#126E69!important; }
+.explore-loader-metric span,.explore-loader-progressline,.explore-loader-topline,.explore-loader-bottom { color:#536B78!important; }
+.explore-loader-track { background:#D8E4E8!important; }
+.explore-loader-track i { background:linear-gradient(90deg,#126E69,#31A6A0)!important; }
+.explore-loader-steps span { background:#FFFFFF!important; color:#536B78!important; border-color:#D7E2E6!important; }
+.explore-loader-steps .is-active { background:#DDF2EF!important; color:#126E69!important; border-color:#A9D9D3!important; }
+.explore-art-window { background:#FFFFFF!important; border-color:#D7E2E6!important; }
+.explore-art-window-top { color:#536B78!important; }
+.explore-loading-screen .btn { background:#126E69!important; border-color:#126E69!important; }
+body:not(.light) .explore-loading-screen { background:#101820!important; color:#F2F6F7!important; }
+body:not(.light) .explore-loading-screen h1 { color:#F2F6F7!important; }
+body:not(.light) .explore-loading-screen p { color:#AABBC2!important; }
+body:not(.light) .explore-loader-metric strong { color:#77D4CE!important; }
+body:not(.light) .explore-loader-metric span,body:not(.light) .explore-loader-progressline,body:not(.light) .explore-loader-topline,body:not(.light) .explore-loader-bottom { color:#AABBC2!important; }
+body:not(.light) .explore-loader-track { background:#30434D!important; }
+body:not(.light) .explore-loader-track i { background:linear-gradient(90deg,#168F88,#77D4CE)!important; }
+body:not(.light) .explore-loader-steps span { background:#192630!important; color:#AABBC2!important; border-color:#344954!important; }
+body:not(.light) .explore-loader-steps .is-active { background:#21433F!important; color:#B9F0E9!important; border-color:#367B74!important; }
+body:not(.light) .explore-art-window { background:#192630!important; border-color:#344954!important; }
+body:not(.light) .explore-art-window-top { color:#AABBC2!important; }
+@media (prefers-reduced-motion:reduce) { .explore-backdrop-image,.leaderboard-row,.event-card { transition:none!important; } }
