@@ -274,50 +274,82 @@ export async function getDocs(target) {
  * Use for client-side catalogues that must support instant local search/filtering;
  * keep normal feeds on getDocs() so their network and memory use stay bounded.
  */
-export async function getAllDocs(target, { pageSize = 1000, concurrency = 5, onProgress } = {}) {
+export async function getAllDocs(target, {
+  pageSize = 1000,
+  concurrency = 5,
+  onProgress,
+  timeoutMs = 48000,
+  retries = 1,
+  signal: externalSignal
+} = {}) {
   const collectionRef = target?.__kind === "query" ? target.collectionRef : target;
   const constraints = target?.__kind === "query" ? target.constraints : [];
   if (!collectionRef?.path) throw new Error("A collection is required to load the full index.");
   if (!isPublicHackathonCollection(collectionRef)) await requireSession();
 
-  // Large range pages and parallel page waves reduce round trips. A planner
-  // count is requested in parallel (not an exact COUNT scan) solely to drive
-  // the loader's clearly-labelled progress/ETA estimate.
   const safePageSize = Math.max(100, Math.min(1000, Math.trunc(Number(pageSize) || 1000)));
   const safeConcurrency = Math.max(1, Math.min(5, Math.trunc(Number(concurrency) || 5)));
+  const safeRetries = Math.max(0, Math.min(2, Math.trunc(Number(retries) || 0)));
   const startedAt = Date.now();
   const columns = "path,collection_path,doc_id,data,owner_uid,participants,created_at,updated_at";
   const safeField = field => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(field)) ? String(field) : null;
+  const controller = new AbortController();
+  let timedOut = false;
+  const deadline = Math.max(5000, Math.min(55000, Number(timeoutMs) || 48000));
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error("Opportunity index request timed out."));
+  }, deadline);
+  const forwardAbort = () => controller.abort(externalSignal?.reason || new Error("Opportunity index request cancelled."));
+  if (externalSignal?.aborted) forwardAbort();
+  else externalSignal?.addEventListener?.("abort", forwardAbort, { once: true });
+  const throwIfAborted = () => {
+    if (!controller.signal.aborted) return;
+    if (timedOut) throw new Error("The complete opportunity index took too long to respond. Please retry; your last saved catalogue remains available when present.");
+    throw controller.signal.reason || new Error("Opportunity index request cancelled.");
+  };
+
   const buildPage = async offset => {
-    let request = supabaseClient.from("documents").select(columns)
-      .eq("collection_path", collectionRef.path);
-    for (const constraint of constraints.filter(item => item.type === "where")) {
-      const field = safeField(constraint.field);
-      if (!field) continue;
-      const scalarColumn = `data->>${field}`;
-      switch (constraint.op) {
-        case "==": request = request.eq(scalarColumn, String(constraint.value)); break;
-        case "!=": request = request.neq(scalarColumn, String(constraint.value)); break;
-        case ">": request = request.gt(scalarColumn, String(constraint.value)); break;
-        case ">=": request = request.gte(scalarColumn, String(constraint.value)); break;
-        case "<": request = request.lt(scalarColumn, String(constraint.value)); break;
-        case "<=": request = request.lte(scalarColumn, String(constraint.value)); break;
-        case "array-contains": request = applyArrayContainsFilter(request, field, constraint.value); break;
-        case "in":
-          if (Array.isArray(constraint.value) && constraint.value.length) request = request.in(scalarColumn, constraint.value.map(String));
-          break;
+    for (let attempt = 0; ; attempt += 1) {
+      throwIfAborted();
+      let request = supabaseClient.from("documents").select(columns)
+        .eq("collection_path", collectionRef.path);
+      for (const constraint of constraints.filter(item => item.type === "where")) {
+        const field = safeField(constraint.field);
+        if (!field) continue;
+        const scalarColumn = `data->>${field}`;
+        switch (constraint.op) {
+          case "==": request = request.eq(scalarColumn, String(constraint.value)); break;
+          case "!=": request = request.neq(scalarColumn, String(constraint.value)); break;
+          case ">": request = request.gt(scalarColumn, String(constraint.value)); break;
+          case ">=": request = request.gte(scalarColumn, String(constraint.value)); break;
+          case "<": request = request.lt(scalarColumn, String(constraint.value)); break;
+          case "<=": request = request.lte(scalarColumn, String(constraint.value)); break;
+          case "array-contains": request = applyArrayContainsFilter(request, field, constraint.value); break;
+          case "in":
+            if (Array.isArray(constraint.value) && constraint.value.length) request = request.in(scalarColumn, constraint.value.map(String));
+            break;
+        }
+      }
+      for (const constraint of constraints.filter(item => item.type === "orderBy")) {
+        const field = constraint.field === "__createdAt" ? "__createdAt" : safeField(constraint.field);
+        if (field === "__createdAt") request = request.order("created_at", { ascending: constraint.direction !== "desc", nullsFirst: false });
+        else if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
+      }
+      request = request.order("doc_id", { ascending: true }).range(offset, offset + safePageSize - 1);
+      try {
+        const { data, error } = await request.abortSignal(controller.signal);
+        if (error) throw error;
+        return { rows: (data || []).map(row => ({ ...row, data: row.data || {} })) };
+      } catch (error) {
+        throwIfAborted();
+        const status = Number(error?.status || error?.statusCode || 0);
+        const code = String(error?.code || "");
+        const clearlyPermanent = [400, 401, 403, 404, 409].includes(status) || ["42501", "PGRST301", "PGRST302"].includes(code);
+        if (attempt >= safeRetries || clearlyPermanent) throw error;
+        await new Promise(resolve => setTimeout(resolve, 240 * (attempt + 1)));
       }
     }
-    const ordering = constraints.filter(item => item.type === "orderBy");
-    for (const constraint of ordering) {
-      const field = constraint.field === "__createdAt" ? "__createdAt" : safeField(constraint.field);
-      if (field === "__createdAt") request = request.order("created_at", { ascending: constraint.direction !== "desc", nullsFirst: false });
-      else if (field) request = request.order(`data->>${field}`, { ascending: constraint.direction !== "desc", nullsFirst: false });
-    }
-    request = request.order("doc_id", { ascending: true }).range(offset, offset + safePageSize - 1);
-    const { data, error } = await request;
-    if (error) throw error;
-    return { rows: (data || []).map(row => ({ ...row, data: row.data || {} })) };
   };
 
   const rows = [];
@@ -327,8 +359,6 @@ export async function getAllDocs(target, { pageSize = 1000, concurrency = 5, onP
   let morePagesLikely = false;
   const reportProgress = (done = false, hasMore = morePagesLikely) => {
     if (!done && hasMore && estimatedTotal != null && rows.length >= estimatedTotal) {
-      // Planner statistics can lag. Expand the estimate rather than showing a
-      // misleading 99% while more complete 1,000-row waves are still arriving.
       estimatedTotal = rows.length + safePageSize * safeConcurrency;
     }
     try {
@@ -344,11 +374,11 @@ export async function getAllDocs(target, { pageSize = 1000, concurrency = 5, onP
     } catch {}
   };
 
-  // Planned count uses planner statistics and runs alongside the first data page.
-  // It is only an estimate; final progress is always corrected to 100% on EOF.
+  // Planner count is only a visual estimate and never blocks completion.
   const estimatePromise = supabaseClient.from("documents")
     .select("doc_id", { count: "planned", head: true })
     .eq("collection_path", collectionRef.path)
+    .abortSignal(controller.signal)
     .then(({ count, error }) => {
       if (error || !Number.isFinite(count)) return null;
       estimatedTotal = Math.max(rows.length, Number(count));
@@ -357,47 +387,53 @@ export async function getAllDocs(target, { pageSize = 1000, concurrency = 5, onP
     })
     .catch(() => null);
 
-  const first = await buildPage(0);
-  rows.push(...first.rows);
-  pagesLoaded = 1;
-  morePagesLikely = first.rows.length === safePageSize;
-  reportProgress(false, morePagesLikely);
-
-  let offset = safePageSize;
-  let reachedEnd = first.rows.length < safePageSize;
-  while (!reachedEnd) {
-    const estimatedRemainingPages = estimatedTotal == null
-      ? safeConcurrency
-      : Math.ceil(Math.max(0, estimatedTotal - offset) / safePageSize);
-    // Even when the estimate says the index is complete, read one final page
-    // to confirm EOF; planner estimates can be lower than the true row count.
-    const pageCount = estimatedRemainingPages > 0
-      ? Math.min(safeConcurrency, estimatedRemainingPages)
-      : safeConcurrency;
-    const offsets = Array.from({ length: pageCount }, (_, index) => offset + index * safePageSize);
-    const pages = await Promise.all(offsets.map(buildPage));
-    let pagesRead = 0;
-    for (const page of pages) {
-      pagesRead += 1;
-      if (!page.rows.length) { reachedEnd = true; break; }
-      rows.push(...page.rows);
-      if (page.rows.length < safePageSize) { reachedEnd = true; break; }
-    }
-    offset += pagesRead * safePageSize;
-    pagesLoaded += pagesRead;
-    morePagesLikely = !reachedEnd;
+  try {
+    const first = await buildPage(0);
+    rows.push(...first.rows);
+    pagesLoaded = 1;
+    morePagesLikely = first.rows.length === safePageSize;
     reportProgress(false, morePagesLikely);
+
+    let offset = safePageSize;
+    let reachedEnd = first.rows.length < safePageSize;
+    while (!reachedEnd) {
+      throwIfAborted();
+      const estimatedRemainingPages = estimatedTotal == null
+        ? safeConcurrency
+        : Math.ceil(Math.max(0, estimatedTotal - offset) / safePageSize);
+      const pageCount = estimatedRemainingPages > 0
+        ? Math.min(safeConcurrency, estimatedRemainingPages)
+        : safeConcurrency;
+      const offsets = Array.from({ length: pageCount }, (_, index) => offset + index * safePageSize);
+      const pages = await Promise.all(offsets.map(buildPage));
+      let pagesRead = 0;
+      for (const page of pages) {
+        pagesRead += 1;
+        if (!page.rows.length) { reachedEnd = true; break; }
+        rows.push(...page.rows);
+        if (page.rows.length < safePageSize) { reachedEnd = true; break; }
+      }
+      offset += pagesRead * safePageSize;
+      pagesLoaded += pagesRead;
+      morePagesLikely = !reachedEnd;
+      reportProgress(false, morePagesLikely);
+    }
+
+    finished = true;
+    reportProgress(true, false);
+    // No need to keep the optional count request alive after all pages are ready.
+    controller.abort();
+    void estimatePromise;
+    return makeSnapshot(rows);
+  } catch (error) {
+    controller.abort();
+    if (timedOut) throw new Error("The complete opportunity index took too long to respond. Please retry; your last saved catalogue remains available when present.");
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener?.("abort", forwardAbort);
   }
-
-  finished = true;
-  // Don't wait for the optional count endpoint after every data range has landed.
-  // If its response arrived meanwhile, the final callback still replaces the
-  // estimate with the exact number of records actually returned.
-  void estimatePromise;
-  reportProgress(true, false);
-  return makeSnapshot(rows);
 }
-
 export async function getDoc(ref) {
   await requireSession();
 

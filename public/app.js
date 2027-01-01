@@ -786,7 +786,7 @@ async function loadSocialFeed({ reset = false } = {}) {
         socialFeedCursor = cached.nextCursor || null;
         $("#socialLoadMore").hidden = !socialFeedCursor;
         bindSocialPostActions(host);
-        cacheIsFresh = Date.now() - cached.savedAt < 45 * 1000;
+        cacheIsFresh = Date.now() - cached.savedAt < 120 * 1000;
       } else host.innerHTML = '<div class="loading-card">Loading posts…</div>';
     } catch { host.innerHTML = '<div class="loading-card">Loading posts…</div>'; }
     // A recent feed is already painted from session cache. Avoid a second request
@@ -1652,21 +1652,68 @@ function deduplicateVisibleOpportunities(records) {
 }
 
 const OPPORTUNITY_CACHE_KEY = "hacktheta-opportunities-cache-v4-public";
+const OPPORTUNITY_CACHE_DB = "hacktheta-opportunity-index-v1";
 const OPPORTUNITY_CACHE_TTL = 10 * 60 * 1000;
-function readOpportunityCache({ allowStale = false } = {}) {
-  try {
-    const cached = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null");
-    if (!cached?.complete || !Array.isArray(cached.records) || !Number.isFinite(cached.savedAt)) return null;
-    const age = Date.now() - cached.savedAt;
-    if (age < 0 || (allowStale ? age > 7 * 24 * 60 * 60 * 1000 : age >= OPPORTUNITY_CACHE_TTL)) return null;
-    return { records: cached.records, stale: age >= OPPORTUNITY_CACHE_TTL };
-  } catch { return null; }
+let opportunityCacheDbPromise = null;
+function openOpportunityCacheDB() {
+  if (!("indexedDB" in window)) return Promise.reject(new Error("IndexedDB is unavailable."));
+  if (opportunityCacheDbPromise) return opportunityCacheDbPromise;
+  opportunityCacheDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(OPPORTUNITY_CACHE_DB, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains("catalogues")) database.createObjectStore("catalogues", { keyPath: "key" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { opportunityCacheDbPromise = null; reject(request.error || new Error("Could not open the opportunity cache.")); };
+    request.onblocked = () => { opportunityCacheDbPromise = null; reject(new Error("The opportunity cache is blocked by another tab.")); };
+  });
+  return opportunityCacheDbPromise;
 }
-function writeOpportunityCache(records) {
+async function readOpportunityCache({ allowStale = false } = {}) {
+  let cached = null;
   try {
-    localStorage.setItem(OPPORTUNITY_CACHE_KEY, JSON.stringify({ complete: true, savedAt: Date.now(), records }));
+    const database = await openOpportunityCacheDB();
+    cached = await new Promise((resolve, reject) => {
+      const transaction = database.transaction("catalogues", "readonly");
+      const request = transaction.objectStore("catalogues").get("public-opportunities");
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error || new Error("Could not read the opportunity cache."));
+    });
+  } catch {}
+  if (!cached) {
+    try { cached = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null"); } catch {}
+  }
+  if (!cached?.complete || !Array.isArray(cached.records) || !Number.isFinite(cached.savedAt)) return null;
+  const age = Date.now() - cached.savedAt;
+  if (age < 0 || (allowStale ? age > 7 * 24 * 60 * 60 * 1000 : age >= OPPORTUNITY_CACHE_TTL)) return null;
+  return { records: cached.records, stale: age >= OPPORTUNITY_CACHE_TTL };
+}
+async function writeOpportunityCache(records) {
+  const payload = { key: "public-opportunities", complete: true, savedAt: Date.now(), records };
+  try {
+    const database = await openOpportunityCacheDB();
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction("catalogues", "readwrite");
+      transaction.objectStore("catalogues").put(payload);
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error || new Error("Could not save the opportunity cache."));
+      transaction.onabort = () => reject(transaction.error || new Error("Opportunity cache transaction was aborted."));
+    });
+    try { localStorage.removeItem(OPPORTUNITY_CACHE_KEY); } catch {}
+    return true;
   } catch (error) {
-    console.warn("The complete opportunity index could not be cached; it will still work for this visit.", error);
+    // Keep a compatibility fallback for browsers where IndexedDB is blocked.
+    try {
+      const fallback = { complete: true, savedAt: payload.savedAt, records };
+      const serialized = JSON.stringify(fallback);
+      if (serialized.length < 3_700_000) localStorage.setItem(OPPORTUNITY_CACHE_KEY, serialized);
+      else console.warn("The catalogue is larger than localStorage allows; the IndexedDB cache could not be written.", error);
+      return serialized.length < 3_700_000;
+    } catch (fallbackError) {
+      console.warn("The complete opportunity index could not be cached; it will still work for this visit.", fallbackError);
+      return false;
+    }
   }
 }
 function isPublicOpportunity(event) {
@@ -1734,8 +1781,14 @@ async function loadEvents({ forceRefresh = false } = {}) {
     return;
   }
   updateEventAccessUI();
+  // Lock the loader before the asynchronous cache lookup so route/visibility
+  // events cannot start two full catalogue downloads at the same time.
+  eventsLoadInProgress = true;
   const visibleBeforeLoad = events.length ? Math.max(OPPORTUNITY_BATCH_SIZE, allEventsVisible) : OPPORTUNITY_BATCH_SIZE;
-  let cached = readOpportunityCache({ allowStale: true });
+  let cached = await readOpportunityCache({ allowStale: true }).catch(error => {
+    console.warn("Could not read the saved opportunity index; refreshing from the catalogue.", error);
+    return null;
+  });
   if (forceRefresh && !cached && events.length) cached = { records: events, stale: true };
   // Do not let an empty or fully expired cache suppress the first live batch.
   // v4 also invalidates v23.4 caches that were created with the old strict
@@ -1758,7 +1811,6 @@ async function loadEvents({ forceRefresh = false } = {}) {
     allEventsVisible = visibleBeforeLoad;
   }
 
-  eventsLoadInProgress = true;
   let catalogueComplete = Boolean(cached);
   const hint = $("#allOpportunityHint");
   if (hint && !cached) hint.textContent = "The complete directory is loading. Search and filters unlock when all opportunities are ready.";
@@ -1772,6 +1824,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
       // directory remains hidden until getAllDocs confirms the final short page.
       pageSize: 1000,
       concurrency: 5,
+      timeoutMs: 48000,
+      retries: 1,
       onProgress: (loaded, total, meta) => {
         if (cached) return;
         updateExploreLoaderProgress(loaded, total, meta || {});
@@ -1787,11 +1841,13 @@ async function loadEvents({ forceRefresh = false } = {}) {
     updateExploreLoaderProgress(records.length, records.length, { done: true, elapsedMs: Date.now() - exploreProgressStartedAt });
     setExploreLoading("ready");
     setOpportunityFiltersBusy(false);
-    writeOpportunityCache(events);
+    void writeOpportunityCache(events);
     if (hint) hint.textContent = `Complete local index · ${events.length.toLocaleString()} active opportunities. Search and every filter now run instantly without another request.`;
   } catch (error) {
     console.error("Complete opportunity index read failed", error);
-    const stale = (() => { try { const value = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null"); return value?.complete && Array.isArray(value.records) ? value.records : null; } catch { return null; } })();
+    const stale = cached?.complete && Array.isArray(cached.records) && cached.records.length
+      ? cached.records
+      : (() => { try { const value = JSON.parse(localStorage.getItem(OPPORTUNITY_CACHE_KEY) || "null"); return value?.complete && Array.isArray(value.records) ? value.records : null; } catch { return null; } })();
     if (stale?.length) {
       displayOpportunityRecords(stale, { visibleCount: visibleBeforeLoad });
       opportunityIndexReady = true;
@@ -1802,7 +1858,8 @@ async function loadEvents({ forceRefresh = false } = {}) {
     } else {
       opportunityIndexReady = false;
       setOpportunityFiltersBusy(true);
-      setExploreLoading("error", "We couldn't load the complete opportunity directory", "No partial listings have been shown. Check your connection and the public catalogue permissions, then retry the full load.");
+      const timedOut = /took too long|timed out/i.test(String(error?.message || ""));
+      setExploreLoading("error", timedOut ? "The directory is taking longer than expected" : "We couldn't load the complete opportunity directory", timedOut ? "The catalogue request was stopped after 48 seconds so Explore would not stay stuck indefinitely. Check your connection and Supabase availability, then retry the full index." : "No partial listings have been shown. Check your connection and the public catalogue permissions, then retry the full load.");
       if (hint) hint.textContent = "The public opportunity directory could not be loaded. Retry after checking the connection and public-read policy.";
     }
   } finally {
@@ -3412,7 +3469,7 @@ function renderBuilderFeed() {
 }
 async function loadBuilderFeed({ force = false } = {}) {
   if (!currentUser || !db || feedLoadInProgress) return;
-  if (!force && builderPosts.length && Date.now() - lastBuilderFeedLoadedAt < 45_000) {
+  if (!force && builderPosts.length && Date.now() - lastBuilderFeedLoadedAt < 90_000) {
     renderBuilderFeed();
     return;
   }
@@ -3440,28 +3497,62 @@ async function loadBuilderFeed({ force = false } = {}) {
     }
     const postsSnap = await getDocs(query(collection(db, "builderPosts"), orderBy("createdAt", "desc"), limit(60)));
     builderPosts = postsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // Paint the actual build cards immediately, and persist this first page before
+    // waiting for optional engagement/follow metadata reads.
+    lastBuilderFeedLoadedAt = Date.now();
+    const writeBuilderFeedCache = () => {
+      try { sessionStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), posts: builderPosts, votes: builderPostVotes, reposts: builderPostReposts, comments: builderPostComments, loadedCommentPostIds: [...builderCommentsLoaded], saves: builderPostSaves, follows: builderFollows })); } catch {}
+    };
     renderBuilderFeed();
+    writeBuilderFeedCache();
     const postIds = builderPosts.map(post => post.id);
     const chunks = [];
     for (let index = 0; index < postIds.length; index += 30) chunks.push(postIds.slice(index, index + 30));
     // Only fetch the compact engagement needed for the first paint. Comments are
     // fetched per post when a member opens that thread.
-    const relatedReadsPromise = chunks.length ? Promise.all(chunks.flatMap(ids => [
-      getDocs(query(collection(db, "builderPostVotes"), where("postId", "in", ids), limit(1200))),
-      getDocs(query(collection(db, "builderReposts"), where("postId", "in", ids), limit(600)))
-    ])) : Promise.resolve([]);
+    const relatedReadPromises = chunks.flatMap(ids => [
+      getDocs(query(collection(db, "builderPostVotes"), where("postId", "in", ids), limit(1200))).then(snapshot => ({ kind: "votes", snapshot })),
+      getDocs(query(collection(db, "builderReposts"), where("postId", "in", ids), limit(600))).then(snapshot => ({ kind: "reposts", snapshot }))
+    ]);
     const savesRead = getDocs(query(collection(db, "builderPostSaves"), where("userUid", "==", currentUser.uid), limit(500)));
     const followersRead = getDocs(query(collection(db, "builderFollows"), where("followerUid", "==", currentUser.uid), limit(500)));
     const followedByRead = getDocs(query(collection(db, "builderFollows"), where("followingUid", "==", currentUser.uid), limit(500)));
-    const [relatedReads, savesSnap, followsSnap, followedBySnap] = await Promise.all([relatedReadsPromise, savesRead, followersRead, followedByRead]);
-    const flatten = snapshots => snapshots.flatMap(snap => snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    builderPostVotes = flatten(relatedReads.filter((_, index) => index % 2 === 0));
-    builderPostReposts = flatten(relatedReads.filter((_, index) => index % 2 === 1));
-    builderPostSaves = savesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    builderFollows = [...followsSnap.docs, ...followedBySnap.docs].map(d => ({ id: d.id, ...d.data() })).filter((row, index, all) => all.findIndex(item => item.id === row.id) === index);
-    lastBuilderFeedLoadedAt = Date.now();
-    try { sessionStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), posts: builderPosts, votes: builderPostVotes, reposts: builderPostReposts, comments: builderPostComments, loadedCommentPostIds: [...builderCommentsLoaded], saves: builderPostSaves, follows: builderFollows })); } catch {}
-    renderBuilderFeed();
+    // Engagement is helpful, but it must never hold the first-page posts hostage
+    // when a secondary table is slow or temporarily unavailable.
+    const memberUid = currentUser.uid;
+    const engagementPromise = Promise.all([
+      Promise.allSettled(relatedReadPromises),
+      savesRead.then(value => ({ status: "fulfilled", value })).catch(reason => ({ status: "rejected", reason })),
+      followersRead.then(value => ({ status: "fulfilled", value })).catch(reason => ({ status: "rejected", reason })),
+      followedByRead.then(value => ({ status: "fulfilled", value })).catch(reason => ({ status: "rejected", reason }))
+    ]);
+    const applyEngagement = ([relatedResults, savesResult, followsResult, followedByResult]) => {
+      if (currentUser?.uid !== memberUid) return;
+      const flattenKind = kind => relatedResults
+        .filter(result => result.status === "fulfilled" && result.value.kind === kind)
+        .flatMap(result => result.value.snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+      builderPostVotes = flattenKind("votes");
+      builderPostReposts = flattenKind("reposts");
+      if (savesResult.status === "fulfilled") builderPostSaves = savesResult.value.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (followsResult.status === "fulfilled" && followedByResult.status === "fulfilled") {
+        builderFollows = [...followsResult.value.docs, ...followedByResult.value.docs]
+          .map(d => ({ id: d.id, ...d.data() }))
+          .filter((row, index, all) => all.findIndex(item => item.id === row.id) === index);
+      }
+      lastBuilderFeedLoadedAt = Date.now();
+      writeBuilderFeedCache();
+      renderBuilderFeed();
+    };
+    // First-page builds are already visible and cached. Do not keep the route
+    // in a loading state while secondary counts or follow tables respond.
+    let engagementTimer;
+    const engagement = await Promise.race([
+      engagementPromise,
+      new Promise(resolve => { engagementTimer = setTimeout(() => resolve(null), 4200); })
+    ]);
+    clearTimeout(engagementTimer);
+    if (engagement) applyEngagement(engagement);
+    else void engagementPromise.then(applyEngagement).catch(error => console.warn("Build engagement refresh was skipped.", error));
   } catch (error) {
     console.error("Builder feed failed to load", error);
     if (list && !list.querySelector(".builder-post-card")) list.innerHTML = `<div class="empty-note">The Builder feed could not load. ${esc(friendlyError(error))} Check the deployed database rules and indexes, then try again.</div>`;
